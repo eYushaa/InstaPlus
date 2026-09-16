@@ -64,6 +64,7 @@
   * Watch Stories 100% anonymously.
   * Suppress "Typing..." indicators.
 * **100% Ad-Free Feed:** Block sponsored posts and story ads effortlessly.
+* **Meta Analytics Blocker:** Completely blocks Meta's internal telemetry and analytics trackers from collecting your usage data.
 * **Action Confirmation Shields:** Prevents accidental interactions by adding confirmation dialogs for liking posts/reels (double-tap and heart button), following users, and initiating audio/video calls in DMs.
 * **Native Mod Menu:** Tweak settings, control background noise reduction, and select RVC models directly within Instagram's original Settings.
 
@@ -174,6 +175,7 @@
   * Hikayeleri izlerken tamamen anonim kalın.
   * "Yazıyor..." bildirimini engelleyin.
 * **Sıfır Reklam Deneyimi:** Akış ve hikayelerdeki tüm sponsorlu içerikleri tamamen engelleyin.
+* **Meta Analitik Engelleyici:** Meta'nın arka planda çalışan izleme ve telemetri servislerini tamamen engelleyerek kullanım verilerinizin toplanmasını durdurur.
 * **Etkileşim Onay Kalkanı:** Yanlışlıkla etkileşime girmeyi önlemek için post/reels beğenilerinde (çift tıklama ve kalp butonu), kullanıcı takiplerinde ve DM'lerdeki sesli/görüntülü aramalarda çalışan özel onay uyarıları.
 * **Gömülü Mod Menüsü:** RVC modellerini seçmek ve gürültü engelleyici ayarlarını yapmak için Instagram'ın orijinal Ayarlar menüsüne entegre arayüz.
 

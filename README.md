@@ -45,6 +45,10 @@
 * **Gallery to Instant Snaps:** Send photos/videos from your camera roll as freshly captured "Instant" snaps.
 * **One-Tap Media Downloader:** Save Posts, Reels, Stories, IGTV, and DM Media (Photos/Videos) directly to your Photos app or internal gallery via a custom download button.
 
+### 🎥 Advanced Calling & Camera (New)
+* **Live RVC in Calls:** Transform your voice in real-time during audio and video calls.
+* **Fake Camera:** Spoof your live camera feed during video calls or story capturing with pre-recorded videos from your gallery.
+
 ### 🔋 Ultimate Battery Optimization (New)
 * **Extreme Power Saver Engine:** In tests, battery drain dropped from **15% per hour to a remarkable 6% per hour**, marking a massive **150% improvement** (2.5x more efficient) in battery life!
 * **ProMotion 60 FPS Cap:** Forces a maximum frame rate of 60 FPS on 120Hz ProMotion displays.
@@ -67,7 +71,8 @@
 
 ## 📝 Changelog
 
-### v1.0.3
+### v1.0.2-1
+* **Live RVC & Fake Camera:** Added real-time voice conversion for calls and live camera spoofing with gallery videos.
 * **Ultimate Battery Optimization Engine:** Introduced an aggressive battery saving module featuring a 60 FPS Cap, True OLED Black, Camera Quick-Sleep, Background Task Blocker, and Aggressive Memory Purging. Reduces battery usage from 15%/hour down to 6%/hour (150% efficiency boost).
 * **Optimization Mod Menu:** Added a dedicated settings screen with toggles for 10+ new optimization features.
 
@@ -103,7 +108,7 @@
 ## 🔮 Roadmap & Upcoming Features
 
 ### v1.0.3 (Upcoming)
-- [ ] **Bug Fixes & Performance:** Continuous improvements for a seamless user experience.
+- [x] **Bug Fixes & Performance:** Continuous improvements for a seamless user experience.
 - [ ] **Language Support Expansion:** Adding support for more languages beyond Turkish and English.
 - [ ] **"Follows You" Badge:** Quickly see if a user follows you directly on their profile.
 - [ ] **Auto-Scroll Reels:** Automatically swipe to the next Reel when the current one finishes.
@@ -150,6 +155,10 @@
 * **Galeriden Şipşak Fotoğraf:** Galerinizdeki medya dosyalarını sanki o saniye kameradan çekilmiş gibi "Şipşak" formatında gönderin.
 * **Tek Dokunuşla Medya İndirici:** Gönderi, Reels, Hikayeler, IGTV ve DM Medyalarını (Fotoğraf/Video) özel indirme butonuyla doğrudan film rulosuna veya uygulamanın dahili galerisine kaydedin.
 
+### 🎥 Gelişmiş Arama & Kamera (Yeni)
+* **Aramalarda Canlı RVC:** Sesli ve görüntülü aramalarda sesinizi gerçek zamanlı olarak yapay zeka ile dönüştürün.
+* **Sahte Kamera (Fake Camera):** Görüntülü aramalarda veya hikaye çekerken kameranızı manipüle ederek galerinizdeki videoları canlıymış gibi gösterin.
+
 ### 🔋 İleri Düzey Batarya Optimizasyonu (Yeni)
 * **Ekstrem Güç Tasarruf Motoru:** Batarya performansı testlerinde 1 saatte **%15** harcayan Instagram, bu özellikler sayesinde 1 saatte yalnızca **%6** batarya harcayan hale geldi. Bu da performansta inanılmaz bir **%150'lik (2.5 kat) verimlilik artışı** demektir!
 * **ProMotion 60 FPS Sınırı:** 120Hz ekranlarda Instagram'ı 60 FPS'e sabitleyerek ciddi güç tasarrufu sağlar.
@@ -172,7 +181,8 @@
 
 ## 📝 Güncelleme Geçmişi (Changelog)
 
-### v1.0.3
+### v1.0.2-1
+* **Canlı RVC & Sahte Kamera:** Sesli/görüntülü aramalar için gerçek zamanlı ses dönüştürme ve kamerada galeri videolarını oynatabilen Sahte Kamera (Fake Camera) özellikleri eklendi.
 * **İleri Düzey Batarya Optimizasyon Motoru:** 60 FPS Sınırı, OLED Gerçek Siyah, Kamera Hızlı Uyku, Arka Plan Görev Engelleyici ve Agresif RAM Temizleyici barındıran ekstrem batarya modülü eklendi. Saatlik %15 olan batarya tüketimini %6'ya düşürür (%150 verimlilik artışı).
 * **Optimizasyon Menüsü:** 10'dan fazla yeni batarya özelliği için özel bir ayarlar ekranı (Mod Menüye entegre) eklendi.
 
@@ -208,7 +218,7 @@
 ## 🔮 Gelecek Güncellemeler (Roadmap)
 
 ### v1.0.3 (Yakında)
-- [ ] **Bug Fixes & Performance:** Genel hata düzeltmeleri ve hız aşırtmaları.
+- [x] **Bug Fixes & Performance:** Genel hata düzeltmeleri ve hız aşırtmaları.
 - [ ] **Dil Desteği Genişletmesi:** Farklı global diller için destek sağlanması.
 - [ ] **"Seni Takip Ediyor" Rozeti:** Kullanıcıların profiline girdiğinizde sizi takip edip etmediğini gösteren yerel bir ibare.
 - [ ] **Reelsleri Otomatik Geçme:** İzlenen Reels videosu bittiğinde otomatik olarak diğerine kaydırma özelliği.

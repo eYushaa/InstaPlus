@@ -1,9 +1,11 @@
 #import "ModMenuUI.h"
 #import "VoiceGalleryViewController.h"
 #import "RVCSettingsViewController.h"
+#import "FakeCameraManager.h"
 #import "InstaLocalization.h"
+#import "OptimizationMenuUI.h"
+#import "FastLog.h"
 #import <objc/runtime.h>
-
 static UIView *modMenuView = nil;
 static NSArray *settingsArray = nil;
 
@@ -32,6 +34,7 @@ void ShowFloatingModMenu(void) {
         @{@"key": @"follow_confirm", @"titleKey": @"follow_confirm", @"default": @NO},
         @{@"key": @"call_confirm", @"titleKey": @"call_confirm", @"default": @YES},
         @{@"key": @"rvc_enabled", @"titleKey": @"rvc_voice_changer", @"default": @NO},
+        @{@"key": @"InstaPlus_FakeCamera_Enabled", @"titleKey": @"fake_camera", @"default": @NO},
         @{@"key": @"voice_gallery_button_enabled", @"titleKey": @"voice_gallery_btn", @"default": @NO},
         @{@"key": @"media_download_button_enabled", @"titleKey": @"media_download_btn", @"default": @YES},
         @{@"key": @"instantsButtonEnabled", @"titleKey": @"instant_btn", @"default": @YES}
@@ -62,6 +65,8 @@ void ShowFloatingModMenu(void) {
                     }
                 }
             });
+        } else if ([key isEqualToString:@"InstaPlus_FakeCamera_Enabled"]) {
+            [[FakeCameraManager shared] toggle:sender.on];
         } else if ([key isEqualToString:@"media_download_button_enabled"]) {
             dispatch_async(dispatch_get_main_queue(), ^{
                 Class managerClass = NSClassFromString(@"DMMediaOverlayManager");
@@ -79,6 +84,11 @@ void ShowFloatingModMenu(void) {
     }
 }
 
++ (void)saveAndCloseMenu {
+    [[NSUserDefaults standardUserDefaults] synchronize];
+    [self closeMenu];
+}
+
 + (void)closeMenu {
     if (modMenuView) {
         [UIView animateWithDuration:0.3 animations:^{
@@ -92,6 +102,24 @@ void ShowFloatingModMenu(void) {
     [self closeMenu];
     dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(0.3 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
         [VoiceGalleryViewController showOverlay];
+    });
+}
+
++ (void)openFakeCameraVideoPicker {
+    [self closeMenu];
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(0.3 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
+        UIWindow *keyWindow = nil;
+        for (UIWindow *w in [[UIApplication sharedApplication] windows]) {
+            if (w.isKeyWindow) { keyWindow = w; break; }
+        }
+        if (!keyWindow) return;
+        
+        UIViewController *root = keyWindow.rootViewController;
+        while (root.presentedViewController) {
+            root = root.presentedViewController;
+        }
+        
+        [[FakeCameraManager shared] pickVideoFromGalleryWithPresenter:root];
     });
 }
 
@@ -111,7 +139,7 @@ void ShowFloatingModMenu(void) {
         
         Class galleryClass = NSClassFromString(@"GalleryListViewController");
         if (galleryClass) {
-            UITableViewController *galleryVC = [[galleryClass alloc] initWithStyle:UITableViewStylePlain];
+            UITableViewController *galleryVC = [(UITableViewController *)[galleryClass alloc] initWithStyle:UITableViewStylePlain];
             UINavigationController *nav = [[UINavigationController alloc] initWithRootViewController:galleryVC];
             [root presentViewController:nav animated:YES completion:nil];
         }
@@ -134,6 +162,112 @@ void ShowFloatingModMenu(void) {
         
         [RVCSettingsViewController showSettings];
     });
+}
+
++ (void)openOptimizationMenu {
+    [self closeMenu];
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(0.25 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
+        [OptimizationMenuUI showOptimizationMenu];
+    });
+}
+
++ (void)showFastLogOverlay {
+    UIWindow *keyWindow = nil;
+    for (UIWindow *w in [[UIApplication sharedApplication] windows]) {
+        if (w.isKeyWindow) { keyWindow = w; break; }
+    }
+    if (!keyWindow) return;
+    
+    UIView *overlay = [[UIView alloc] initWithFrame:keyWindow.bounds];
+    overlay.backgroundColor = [UIColor colorWithWhite:0 alpha:0.9];
+    overlay.tag = 998899; // Unique tag
+    overlay.alpha = 0;
+    
+    UILabel *titleLabel = [[UILabel alloc] initWithFrame:CGRectMake(20, 50, overlay.bounds.size.width - 40, 30)];
+    titleLabel.text = @"FastLog";
+    titleLabel.textColor = [UIColor whiteColor];
+    titleLabel.font = [UIFont boldSystemFontOfSize:22];
+    titleLabel.textAlignment = NSTextAlignmentCenter;
+    [overlay addSubview:titleLabel];
+    
+    UITextView *tv = [[UITextView alloc] initWithFrame:CGRectMake(20, 90, overlay.bounds.size.width - 40, overlay.bounds.size.height - 180)];
+    tv.backgroundColor = [UIColor colorWithWhite:0.1 alpha:1.0];
+    tv.textColor = [UIColor greenColor];
+    tv.font = [UIFont fontWithName:@"Courier" size:12];
+    tv.editable = NO;
+    tv.tag = 998898;
+    tv.text = [FastLog getAllLogs];
+    tv.layer.cornerRadius = 8;
+    [overlay addSubview:tv];
+    
+    // Auto-scroll to bottom
+    if (tv.text.length > 0) {
+        NSRange bottom = NSMakeRange(tv.text.length - 1, 1);
+        [tv scrollRangeToVisible:bottom];
+    }
+    
+    UIButton *closeBtn = [UIButton buttonWithType:UIButtonTypeSystem];
+    closeBtn.frame = CGRectMake(20, overlay.bounds.size.height - 70, 100, 40);
+    closeBtn.backgroundColor = [UIColor redColor];
+    closeBtn.layer.cornerRadius = 8;
+    [closeBtn setTitle:@"Kapat" forState:UIControlStateNormal];
+    [closeBtn setTitleColor:[UIColor whiteColor] forState:UIControlStateNormal];
+    [closeBtn addTarget:self action:@selector(closeFastLogOverlay:) forControlEvents:UIControlEventTouchUpInside];
+    [overlay addSubview:closeBtn];
+    
+    UIButton *copyBtn = [UIButton buttonWithType:UIButtonTypeSystem];
+    copyBtn.frame = CGRectMake(130, overlay.bounds.size.height - 70, 100, 40);
+    copyBtn.backgroundColor = [UIColor blueColor];
+    copyBtn.layer.cornerRadius = 8;
+    [copyBtn setTitle:@"Kopyala" forState:UIControlStateNormal];
+    [copyBtn setTitleColor:[UIColor whiteColor] forState:UIControlStateNormal];
+    [copyBtn addTarget:self action:@selector(copyFastLogs:) forControlEvents:UIControlEventTouchUpInside];
+    [overlay addSubview:copyBtn];
+    
+    UIButton *clearBtn = [UIButton buttonWithType:UIButtonTypeSystem];
+    clearBtn.frame = CGRectMake(240, overlay.bounds.size.height - 70, overlay.bounds.size.width - 260, 40);
+    clearBtn.backgroundColor = [UIColor darkGrayColor];
+    clearBtn.layer.cornerRadius = 8;
+    [clearBtn setTitle:@"Temizle" forState:UIControlStateNormal];
+    [clearBtn setTitleColor:[UIColor whiteColor] forState:UIControlStateNormal];
+    [clearBtn addTarget:self action:@selector(clearFastLogs:) forControlEvents:UIControlEventTouchUpInside];
+    [overlay addSubview:clearBtn];
+    
+    [keyWindow addSubview:overlay];
+    
+    [UIView animateWithDuration:0.3 animations:^{
+        overlay.alpha = 1.0;
+    }];
+}
+
++ (void)closeFastLogOverlay:(UIButton *)sender {
+    UIView *overlay = sender.superview;
+    [UIView animateWithDuration:0.3 animations:^{
+        overlay.alpha = 0.0;
+    } completion:^(BOOL finished) {
+        [overlay removeFromSuperview];
+    }];
+}
+
++ (void)copyFastLogs:(UIButton *)sender {
+    UIView *overlay = sender.superview;
+    UITextView *tv = [overlay viewWithTag:998898];
+    if (tv) {
+        [UIPasteboard generalPasteboard].string = tv.text;
+        [sender setTitle:@"Kopyalandı!" forState:UIControlStateNormal];
+        dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(2.0 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
+            [sender setTitle:@"Kopyala" forState:UIControlStateNormal];
+        });
+    }
+}
+
++ (void)clearFastLogs:(UIButton *)sender {
+    [FastLog clearLogs];
+    UIView *overlay = sender.superview;
+    UITextView *tv = [overlay viewWithTag:998898];
+    if (tv) {
+        tv.text = @"";
+    }
 }
 
 + (void)changeLanguageTapped:(UIButton *)sender {
@@ -245,17 +379,19 @@ void ShowFloatingModMenu(void) {
     [modMenuView addSubview:scrollView];
     
     CGFloat currentY = 5;
+    CGFloat langRowHeight = 35;
     
-    // Dil Seçici Satırı (ScrollView içinde şık görünüm)
+    // Dil Seçici Satırı (ScrollView içinde şık görünüm - iki çizgi arasında ortalı)
     InstaLocalization *loc = [InstaLocalization shared];
-    UILabel *langRowLabel = [[UILabel alloc] initWithFrame:CGRectMake(30, currentY, 150, 35)];
+    UILabel *langRowLabel = [[UILabel alloc] initWithFrame:CGRectMake(30, currentY, 150, langRowHeight)];
     langRowLabel.text = [NSString stringWithFormat:@"🌐 %@", L(@"language")];
     langRowLabel.font = [UIFont systemFontOfSize:14 weight:UIFontWeightSemibold];
     langRowLabel.textColor = [UIColor whiteColor];
+    langRowLabel.textAlignment = NSTextAlignmentLeft;
     [scrollView addSubview:langRowLabel];
     
     UIButton *langBtn = [UIButton buttonWithType:UIButtonTypeCustom];
-    langBtn.frame = CGRectMake(180, currentY + 2.5, 110, 30);
+    langBtn.frame = CGRectMake(180, currentY + (langRowHeight - 30) / 2.0, 110, 30);
     langBtn.backgroundColor = [UIColor colorWithWhite:1.0 alpha:0.12];
     langBtn.layer.cornerRadius = 10;
     langBtn.layer.borderWidth = 1.0;
@@ -267,10 +403,11 @@ void ShowFloatingModMenu(void) {
     [langBtn addTarget:self action:@selector(changeLanguageTapped:) forControlEvents:UIControlEventTouchUpInside];
     [scrollView addSubview:langBtn];
     
-    currentY += 40;
-    UIView *langSep = [[UIView alloc] initWithFrame:CGRectMake(30, currentY - 3, 260, 1)];
+    currentY += langRowHeight + 5;
+    UIView *langSep = [[UIView alloc] initWithFrame:CGRectMake(30, currentY, 260, 1)];
     langSep.backgroundColor = [UIColor colorWithWhite:1.0 alpha:0.08];
     [scrollView addSubview:langSep];
+    currentY += 5;
     
     for (int i = 0; i < settingsArray.count; i++) {
         NSDictionary *dict = settingsArray[i];
@@ -289,6 +426,15 @@ void ShowFloatingModMenu(void) {
             [scrollView addSubview:settingsGear];
         }
         
+        if ([dict[@"key"] isEqualToString:@"InstaPlus_FakeCamera_Enabled"]) {
+            UIButton *videoPickBtn = [UIButton buttonWithType:UIButtonTypeSystem];
+            videoPickBtn.frame = CGRectMake(195, currentY, 35, 35);
+            [videoPickBtn setTitle:@"🎬" forState:UIControlStateNormal];
+            videoPickBtn.titleLabel.font = [UIFont systemFontOfSize:18];
+            [videoPickBtn addTarget:self action:@selector(openFakeCameraVideoPicker) forControlEvents:UIControlEventTouchUpInside];
+            [scrollView addSubview:videoPickBtn];
+        }
+        
         UISwitch *sw = [[UISwitch alloc] initWithFrame:CGRectMake(240, currentY + 2.5, 0, 0)];
         sw.onTintColor = [UIColor colorWithRed:0.6 green:0.2 blue:0.8 alpha:1.0];
         sw.transform = CGAffineTransformMakeScale(0.8, 0.8);
@@ -304,6 +450,34 @@ void ShowFloatingModMenu(void) {
         
         currentY += 45;
     }
+    
+    UIButton *optBtn = [UIButton buttonWithType:UIButtonTypeSystem];
+    optBtn.frame = CGRectMake(20, currentY, 280, 42);
+    optBtn.backgroundColor = [UIColor colorWithRed:0.95 green:0.65 blue:0.1 alpha:0.15];
+    optBtn.layer.cornerRadius = 10;
+    optBtn.layer.borderWidth = 1.0;
+    optBtn.layer.borderColor = [UIColor colorWithRed:0.95 green:0.65 blue:0.1 alpha:0.6].CGColor;
+    [optBtn setTitle:L(@"opt_menu_entry_btn") forState:UIControlStateNormal];
+    [optBtn setTitleColor:[UIColor colorWithRed:1.0 green:0.85 blue:0.2 alpha:1.0] forState:UIControlStateNormal];
+    optBtn.titleLabel.font = [UIFont systemFontOfSize:13.5 weight:UIFontWeightBold];
+    [optBtn addTarget:self action:@selector(openOptimizationMenu) forControlEvents:UIControlEventTouchUpInside];
+    [scrollView addSubview:optBtn];
+    
+    currentY += 50;
+    
+    UIButton *logBtn = [UIButton buttonWithType:UIButtonTypeSystem];
+    logBtn.frame = CGRectMake(20, currentY, 280, 40);
+    logBtn.backgroundColor = [UIColor colorWithWhite:1.0 alpha:0.1];
+    logBtn.layer.cornerRadius = 10;
+    logBtn.layer.borderWidth = 1.0;
+    logBtn.layer.borderColor = [UIColor colorWithRed:0.2 green:0.8 blue:0.4 alpha:0.6].CGColor;
+    [logBtn setTitle:@"FastLog" forState:UIControlStateNormal];
+    [logBtn setTitleColor:[UIColor greenColor] forState:UIControlStateNormal];
+    logBtn.titleLabel.font = [UIFont systemFontOfSize:14 weight:UIFontWeightBold];
+    [logBtn addTarget:self action:@selector(showFastLogOverlay) forControlEvents:UIControlEventTouchUpInside];
+    [scrollView addSubview:logBtn];
+    
+    currentY += 50;
     
     scrollView.contentSize = CGSizeMake(320, currentY + 10);
     
@@ -324,7 +498,7 @@ void ShowFloatingModMenu(void) {
     [saveBtn setTitle:L(@"save") forState:UIControlStateNormal];
     [saveBtn setTitleColor:[UIColor whiteColor] forState:UIControlStateNormal];
     saveBtn.titleLabel.font = [UIFont systemFontOfSize:14 weight:UIFontWeightBold];
-    [saveBtn addTarget:self action:@selector(closeMenu) forControlEvents:UIControlEventTouchUpInside];
+    [saveBtn addTarget:self action:@selector(saveAndCloseMenu) forControlEvents:UIControlEventTouchUpInside];
     [modMenuView addSubview:saveBtn];
     
     UIButton *closeBtn = [UIButton buttonWithType:UIButtonTypeSystem];

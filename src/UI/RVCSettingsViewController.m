@@ -1,5 +1,9 @@
 #import "RVCSettingsViewController.h"
 #import "InstaLocalization.h"
+#import <AVFoundation/AVFoundation.h>
+
+extern void liveRVC_toggle(BOOL enable);
+extern void liveRVC_updateConfig(void);
 
 @interface RVCSettingsViewController () <UIPickerViewDelegate, UIPickerViewDataSource, UITextFieldDelegate>
 @property (nonatomic, strong) UITextField *urlField;
@@ -19,6 +23,14 @@
 @property (nonatomic, strong) UIButton *saveBtn;
 @property (nonatomic, strong) UIVisualEffectView *blurView;
 
+@property (nonatomic, strong) UIView *liveRVCSeparator;
+@property (nonatomic, strong) UILabel *liveRVCTitle;
+@property (nonatomic, strong) UISwitch *liveRVCSwitch;
+@property (nonatomic, strong) UILabel *liveRVCDesc;
+@property (nonatomic, strong) UILabel *forceHeadphoneTitle;
+@property (nonatomic, strong) UISwitch *forceHeadphoneSwitch;
+@property (nonatomic, strong) UILabel *forceMicTitle;
+@property (nonatomic, strong) UISwitch *forceMicSwitch;
 
 @property (nonatomic, strong) UIPickerView *modelPicker;
 @property (nonatomic, strong) UIPickerView *bgPicker;
@@ -65,7 +77,7 @@
     
     self.view.backgroundColor = [UIColor colorWithWhite:0 alpha:0.6];
     
-    _containerView = [[UIView alloc] initWithFrame:CGRectMake(0, 0, 320, 600)];
+    _containerView = [[UIView alloc] initWithFrame:CGRectMake(0, 0, 320, 745)];
     _containerView.center = self.view.center;
     _containerView.backgroundColor = [UIColor clearColor];
     [self.view addSubview:_containerView];
@@ -249,9 +261,59 @@
     [self.noiseSlider addTarget:self action:@selector(sliderValueChanged:) forControlEvents:UIControlEventValueChanged];
     [_containerView addSubview:self.noiseSlider];
     
+    // ==========================================================================
+    // [DENEYSEL] 🔴 CANLI RVC Toggle
+    // ==========================================================================
+    self.liveRVCSeparator = [[UIView alloc] initWithFrame:CGRectMake(20, 520, 280, 1)];
+    self.liveRVCSeparator.backgroundColor = [UIColor colorWithRed:0.9 green:0.3 blue:0.6 alpha:0.3];
+    [_containerView addSubview:self.liveRVCSeparator];
+    
+    self.liveRVCTitle = [[UILabel alloc] initWithFrame:CGRectMake(20, 528, 200, 20)];
+    self.liveRVCTitle.text = L(@"live_rvc");
+    self.liveRVCTitle.font = [UIFont systemFontOfSize:13 weight:UIFontWeightBold];
+    self.liveRVCTitle.textColor = [UIColor colorWithRed:1.0 green:0.4 blue:0.4 alpha:1.0];
+    [_containerView addSubview:self.liveRVCTitle];
+    
+    self.liveRVCSwitch = [[UISwitch alloc] initWithFrame:CGRectMake(240, 524, 60, 30)];
+    self.liveRVCSwitch.on = [[NSUserDefaults standardUserDefaults] boolForKey:@"C2M_LiveRVC_Enabled"];
+    self.liveRVCSwitch.onTintColor = [UIColor colorWithRed:1.0 green:0.2 blue:0.2 alpha:1.0];
+    [self.liveRVCSwitch addTarget:self action:@selector(liveRVCToggleChanged:) forControlEvents:UIControlEventValueChanged];
+    [_containerView addSubview:self.liveRVCSwitch];
+    
+    self.liveRVCDesc = [[UILabel alloc] initWithFrame:CGRectMake(20, 550, 280, 30)];
+    self.liveRVCDesc.text = L(@"live_rvc_desc");
+    self.liveRVCDesc.font = [UIFont systemFontOfSize:10 weight:UIFontWeightRegular];
+    self.liveRVCDesc.textColor = [UIColor colorWithWhite:0.6 alpha:1.0];
+    self.liveRVCDesc.numberOfLines = 2;
+    [_containerView addSubview:self.liveRVCDesc];
+    
+    self.forceHeadphoneTitle = [[UILabel alloc] initWithFrame:CGRectMake(20, 590, 200, 20)];
+    self.forceHeadphoneTitle.text = L(@"force_headphone");
+    self.forceHeadphoneTitle.font = [UIFont systemFontOfSize:12 weight:UIFontWeightMedium];
+    self.forceHeadphoneTitle.textColor = [UIColor whiteColor];
+    [_containerView addSubview:self.forceHeadphoneTitle];
+    
+    self.forceHeadphoneSwitch = [[UISwitch alloc] initWithFrame:CGRectMake(240, 586, 60, 30)];
+    self.forceHeadphoneSwitch.on = [[NSUserDefaults standardUserDefaults] boolForKey:@"C2M_RVC_FORCE_HEADPHONE"];
+    [self.forceHeadphoneSwitch addTarget:self action:@selector(forceHeadphoneToggleChanged:) forControlEvents:UIControlEventValueChanged];
+    self.forceHeadphoneSwitch.onTintColor = [UIColor colorWithRed:0.2 green:0.8 blue:0.2 alpha:1.0];
+    [_containerView addSubview:self.forceHeadphoneSwitch];
+    
+    self.forceMicTitle = [[UILabel alloc] initWithFrame:CGRectMake(20, 625, 200, 20)];
+    self.forceMicTitle.text = L(@"force_mic");
+    self.forceMicTitle.font = [UIFont systemFontOfSize:12 weight:UIFontWeightMedium];
+    self.forceMicTitle.textColor = [UIColor whiteColor];
+    [_containerView addSubview:self.forceMicTitle];
+    
+    self.forceMicSwitch = [[UISwitch alloc] initWithFrame:CGRectMake(240, 621, 60, 30)];
+    self.forceMicSwitch.on = [[NSUserDefaults standardUserDefaults] boolForKey:@"C2M_RVC_FORCE_MIC"];
+    [self.forceMicSwitch addTarget:self action:@selector(forceMicToggleChanged:) forControlEvents:UIControlEventValueChanged];
+    self.forceMicSwitch.onTintColor = [UIColor colorWithRed:0.2 green:0.8 blue:0.2 alpha:1.0];
+    [_containerView addSubview:self.forceMicSwitch];
+    
     // Action Buttons
     self.saveBtn = [UIButton buttonWithType:UIButtonTypeCustom];
-    self.saveBtn.frame = CGRectMake(20, 545, 280, 42);
+    self.saveBtn.frame = CGRectMake(20, 670, 280, 42);
     self.saveBtn.backgroundColor = [UIColor colorWithRed:0.9 green:0.3 blue:0.6 alpha:0.8];
     self.saveBtn.layer.cornerRadius = 14;
     [self.saveBtn setTitle:L(@"save_and_close") forState:UIControlStateNormal];
@@ -266,7 +328,7 @@
 
 - (void)updateUIForIndex:(BOOL)hasIndex animated:(BOOL)animated {
     CGFloat offset = hasIndex ? 0 : -50;
-    CGFloat baseHeight = 600;
+    CGFloat baseHeight = 745;
     CGFloat newHeight = baseHeight + offset;
     
     CGFloat bgLabelY = 355;
@@ -275,9 +337,21 @@
     CGFloat bgVolSliderY = 432;
     CGFloat noiseLabelY = 465;
     CGFloat noiseSliderY = 485;
-    CGFloat saveBtnY = 545;
+    CGFloat liveSepY = 520;
+    CGFloat liveTitleY = 528;
+    CGFloat liveSwitchY = 524;
+    CGFloat liveDescY = 550;
+    CGFloat forceTitleY = 590;
+    CGFloat forceSwitchY = 586;
+    CGFloat forceMicTitleY = 625;
+    CGFloat forceMicSwitchY = 621;
+    CGFloat saveBtnY = 670;
     
     void (^animations)(void) = ^{
+        if (self.indexLabel.hidden != !hasIndex) {
+            self.indexLabel.hidden = !hasIndex;
+            self.indexSlider.hidden = !hasIndex;
+        }
         self.indexLabel.alpha = hasIndex ? 1.0 : 0.0;
         self.indexSlider.alpha = hasIndex ? 1.0 : 0.0;
         
@@ -287,6 +361,18 @@
         CGRect f4 = self.bgVolumeSlider.frame; f4.origin.y = bgVolSliderY + offset; self.bgVolumeSlider.frame = f4;
         CGRect f5 = self.noiseLabel.frame; f5.origin.y = noiseLabelY + offset; self.noiseLabel.frame = f5;
         CGRect f6 = self.noiseSlider.frame; f6.origin.y = noiseSliderY + offset; self.noiseSlider.frame = f6;
+        
+        CGRect fSep = self.liveRVCSeparator.frame; fSep.origin.y = liveSepY + offset; self.liveRVCSeparator.frame = fSep;
+        CGRect fTitle = self.liveRVCTitle.frame; fTitle.origin.y = liveTitleY + offset; self.liveRVCTitle.frame = fTitle;
+        CGRect fSwitch = self.liveRVCSwitch.frame; fSwitch.origin.y = liveSwitchY + offset; self.liveRVCSwitch.frame = fSwitch;
+        CGRect fDesc = self.liveRVCDesc.frame; fDesc.origin.y = liveDescY + offset; self.liveRVCDesc.frame = fDesc;
+        
+        CGRect fFTitle = self.forceHeadphoneTitle.frame; fFTitle.origin.y = forceTitleY + offset; self.forceHeadphoneTitle.frame = fFTitle;
+        CGRect fFSwitch = self.forceHeadphoneSwitch.frame; fFSwitch.origin.y = forceSwitchY + offset; self.forceHeadphoneSwitch.frame = fFSwitch;
+        
+        CGRect fMTitle = self.forceMicTitle.frame; fMTitle.origin.y = forceMicTitleY + offset; self.forceMicTitle.frame = fMTitle;
+        CGRect fMSwitch = self.forceMicSwitch.frame; fMSwitch.origin.y = forceMicSwitchY + offset; self.forceMicSwitch.frame = fMSwitch;
+        
         CGRect f7 = self.saveBtn.frame; f7.origin.y = saveBtnY + offset; self.saveBtn.frame = f7;
         
         CGRect cFrame = _containerView.frame;
@@ -304,7 +390,7 @@
             self.indexLabel.hidden = NO;
             self.indexSlider.hidden = NO;
         }
-        [UIView animateWithDuration:0.3 delay:0 options:UIViewAnimationOptionCurveEaseInOut animations:animations completion:^(BOOL finished) {
+        [UIView animateWithDuration:0.35 delay:0 usingSpringWithDamping:0.85 initialSpringVelocity:0 options:UIViewAnimationOptionCurveEaseInOut animations:animations completion:^(BOOL finished) {
             if (!hasIndex) {
                 self.indexLabel.hidden = YES;
                 self.indexSlider.hidden = YES;
@@ -453,6 +539,8 @@
         [[[NSURLSession sharedSession] dataTaskWithRequest:req] resume];
     }
     
+    liveRVC_updateConfig();
+    
     [self dismissViewControllerAnimated:YES completion:nil];
 }
 
@@ -490,4 +578,31 @@
         }
     }
 }
+
+#pragma mark - [DENEYSEL] Canlı RVC Toggle Handler
+
+- (void)liveRVCToggleChanged:(UISwitch *)sender {
+    liveRVC_toggle(sender.isOn);
+}
+
+- (void)forceHeadphoneToggleChanged:(UISwitch *)sender {
+    [[NSUserDefaults standardUserDefaults] setBool:sender.isOn forKey:@"C2M_RVC_FORCE_HEADPHONE"];
+    [[NSUserDefaults standardUserDefaults] synchronize];
+}
+
+- (void)forceMicToggleChanged:(UISwitch *)sender {
+    [[NSUserDefaults standardUserDefaults] setBool:sender.isOn forKey:@"C2M_RVC_FORCE_MIC"];
+    [[NSUserDefaults standardUserDefaults] synchronize];
+    
+    if (sender.isOn) {
+        AVAudioSession *session = [AVAudioSession sharedInstance];
+        for (AVAudioSessionPortDescription *port in session.availableInputs) {
+            if ([port.portType isEqualToString:AVAudioSessionPortBuiltInMic]) {
+                [session setPreferredInput:port error:nil];
+                break;
+            }
+        }
+    }
+}
+
 @end

@@ -1,5 +1,6 @@
 #import <UIKit/UIKit.h>
 #import <AVFoundation/AVFoundation.h>
+#import <objc/message.h>
 #import "MediaExtractor.h"
 #import "FloatingButtonManager.h"
 #import "FloatingVoiceButtonManager.h"
@@ -932,7 +933,6 @@ static NSArray *removeSponsoredFeedItems(NSArray *objs) {
 }
 %end
 
-
 // ============================================================================
 // InstaPlus: FAKE CAMERA (ŞİPŞAK) HOOKS
 // ============================================================================
@@ -1083,6 +1083,21 @@ static void clearInstantImageAfterDelay(void) {
 
 %end
 
-
-
-
+%ctor {
+    NSDictionary *defaults = @{
+        @"adBlockerEnabled": @YES,
+        @"screenshot_protection": @YES,
+        @"no_seen_receipt": @YES,
+        @"disable_typing_status": @YES,
+        @"keep_deleted_message": @YES,
+        @"disable_view_once_limitations": @YES,
+        @"auto_save_visual_messages": @YES,
+        @"media_download_button_enabled": @YES,
+        @"instantsButtonEnabled": @YES,
+        @"call_confirm": @YES,
+        @"offline_mode_enabled": @YES,
+        @"InstaPlus_FakeCamera_Enabled": @NO
+    };
+    [[NSUserDefaults standardUserDefaults] registerDefaults:defaults];
+    [[NSUserDefaults standardUserDefaults] synchronize];
+}

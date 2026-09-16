@@ -75,6 +75,7 @@
 ### v1.0.2-1
 * **Live RVC & Fake Camera:** Added real-time voice conversion for calls and live camera spoofing with gallery videos.
 * **Ultimate Battery Optimization Engine:** Introduced an aggressive battery saving module featuring a 60 FPS Cap, True OLED Black, Camera Quick-Sleep, Background Task Blocker, and Aggressive Memory Purging. Reduces battery usage from 15%/hour down to 6%/hour (150% efficiency boost).
+* **Meta Analytics Blocker:** Added strict blocking of Meta's telemetry and analytics trackers.
 * **Optimization Mod Menu:** Added a dedicated settings screen with toggles for 10+ new optimization features.
 
 ### v1.0.2
@@ -186,6 +187,7 @@
 ### v1.0.2-1
 * **Canlı RVC & Sahte Kamera:** Sesli/görüntülü aramalar için gerçek zamanlı ses dönüştürme ve kamerada galeri videolarını oynatabilen Sahte Kamera (Fake Camera) özellikleri eklendi.
 * **İleri Düzey Batarya Optimizasyon Motoru:** 60 FPS Sınırı, OLED Gerçek Siyah, Kamera Hızlı Uyku, Arka Plan Görev Engelleyici ve Agresif RAM Temizleyici barındıran ekstrem batarya modülü eklendi. Saatlik %15 olan batarya tüketimini %6'ya düşürür (%150 verimlilik artışı).
+* **Meta Analitik Engelleyici:** Meta'nın telemetri ve izleme servislerini durduran engelleyici eklendi.
 * **Optimizasyon Menüsü:** 10'dan fazla yeni batarya özelliği için özel bir ayarlar ekranı (Mod Menüye entegre) eklendi.
 
 ### v1.0.2

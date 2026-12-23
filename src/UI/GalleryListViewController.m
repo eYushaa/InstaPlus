@@ -19,6 +19,11 @@
     UIBarButtonItem *allItem = [[UIBarButtonItem alloc] initWithTitle:L(@"all") style:UIBarButtonItemStylePlain target:self action:@selector(openAllMedia)];
     self.navigationItem.rightBarButtonItem = allItem;
     
+    // Tümünü Sil Butonu (Sol Üst)
+    UIBarButtonItem *deleteAllItem = [[UIBarButtonItem alloc] initWithBarButtonSystemItem:UIBarButtonSystemItemTrash target:self action:@selector(deleteAllGalleries)];
+    deleteAllItem.tintColor = [UIColor redColor];
+    self.navigationItem.leftBarButtonItem = deleteAllItem;
+
     // Arama Çubuğu
     self.searchController = [[UISearchController alloc] initWithSearchResultsController:nil];
     self.searchController.searchResultsUpdater = self;
@@ -43,6 +48,27 @@
 - (void)openAllMedia {
     UserGalleryViewController *vc = [[UserGalleryViewController alloc] initWithUsername:L(@"all")];
     [self.navigationController pushViewController:vc animated:YES];
+}
+
+- (void)deleteAllGalleries {
+    UIAlertController *confirmAlert = [UIAlertController alertControllerWithTitle:L(@"delete")
+                                                                           message:L(@"delete_media_confirm")
+                                                                    preferredStyle:UIAlertControllerStyleAlert];
+
+    [confirmAlert addAction:[UIAlertAction actionWithTitle:L(@"cancel") style:UIAlertActionStyleCancel handler:nil]];
+    [confirmAlert addAction:[UIAlertAction actionWithTitle:L(@"yes_delete_all") style:UIAlertActionStyleDestructive handler:^(UIAlertAction * _Nonnull action) {
+        NSError *error = nil;
+        BOOL success = [[LocalPhotoManager sharedManager] deleteAllGalleries:&error];
+        if (success) {
+            [self loadUsernames];
+        } else {
+            UIAlertController *errAlert = [UIAlertController alertControllerWithTitle:L(@"error") message:error.localizedDescription preferredStyle:UIAlertControllerStyleAlert];
+            [errAlert addAction:[UIAlertAction actionWithTitle:L(@"ok") style:UIAlertActionStyleDefault handler:nil]];
+            [self presentViewController:errAlert animated:YES completion:nil];
+        }
+    }]];
+
+    [self presentViewController:confirmAlert animated:YES completion:nil];
 }
 
 - (void)loadUsernames {

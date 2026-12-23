@@ -278,6 +278,16 @@ static OSStatus hooked_AudioQueueStop(AudioQueueRef inAQ, Boolean inImmediate) {
 
 %group RVCHooks
 
+// Instagram 458.0.0 (1131889781), v80@0:8@16@24@32d40q48@56@64q72
+%hook IGDirectThreadViewVoiceController
+- (void)voiceRecordViewController:(id)controller didRecordAudioClipWithURL:(NSURL *)url waveform:(id)waveform duration:(double)duration entryPoint:(NSInteger)entryPoint aiVoiceEffectApplied:(id)applied aiVoiceEffectType:(id)effect sendButtonTypeTapped:(NSInteger)button {
+    if ([url isKindOfClass:NSURL.class] && url.isFileURL) {
+        processRVCForInstagramAudioURL(url);
+    }
+    %orig;
+}
+%end
+
 %hook IGDirectThreadViewController
 - (void)voiceRecordViewController:(id)arg1 didRecordAudioClipWithURL:(NSURL *)arg2 waveform:(id)arg3 duration:(CGFloat)arg4 entryPoint:(NSInteger)arg5 {
     NSLog(@"[InstaPLUS] didRecordAudioClipWithURL called. arg2=%@, globalLastRecordedURL=%@", arg2, globalLastRecordedURL);

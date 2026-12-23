@@ -1,8 +1,8 @@
+#import <AVFoundation/AVFoundation.h>
 #import "LocalPhotoManager.h"
 #import <Photos/Photos.h>
 @implementation LocalPhotoManager
 
-static NSMutableSet *gSavedMediaKeys = nil;
 
 + (instancetype)sharedManager {
     static LocalPhotoManager *sharedManager = nil;
@@ -19,21 +19,16 @@ static NSMutableSet *gSavedMediaKeys = nil;
     return [documentsDirectory stringByAppendingPathComponent:@"InstaPlus_Gallery"];
 }
 
-static NSTimeInterval gLastSavedPhotoTime = 0;
+static NSString *galleryUser(NSString *name) {
+    if (!name.length || [name containsString:@"/"] || [name isEqualToString:@"."] || [name isEqualToString:@".."]) return @"Unknown_User";
+    return name;
+}
 
 - (BOOL)saveImage:(UIImage *)image forUsername:(NSString *)username error:(NSError **)error {
-    if (!image || !username || username.length == 0) return NO;
-    
-    NSTimeInterval now = [NSDate timeIntervalSinceReferenceDate];
-    if (now - gLastSavedPhotoTime < 3.0) {
-        NSLog(@"[InstaPlus] Deduplication: photo already saved within last 3s. Skipping duplicate save.");
-        return YES;
-    }
-    gLastSavedPhotoTime = now;
-    
+    if (!image) return NO;
+    username = galleryUser(username);
     NSData *imageData = UIImageJPEGRepresentation(image, 0.95);
-    if (!imageData || imageData.length == 0) return NO;
-    
+    if (!imageData.length) return NO;
     NSString *userFolderPath = [[self baseGalleryPath] stringByAppendingPathComponent:username];
     NSFileManager *fm = [NSFileManager defaultManager];
     
@@ -44,8 +39,17 @@ static NSTimeInterval gLastSavedPhotoTime = 0;
     NSString *fileName = [NSString stringWithFormat:@"photo_%@.jpg", [[NSUUID UUID] UUIDString]];
     NSString *filePath = [userFolderPath stringByAppendingPathComponent:fileName];
     
-    BOOL success = [imageData writeToFile:filePath options:NSDataWritingAtomic error:error];
-    return success;
+    @synchronized (self) {
+        static NSString *lastPath;
+        static NSTimeInterval lastTime;
+        NSTimeInterval now = NSDate.timeIntervalSinceReferenceDate;
+        if (lastPath && now - lastTime < 3 && [lastPath.stringByDeletingLastPathComponent isEqualToString:userFolderPath] &&
+            [imageData isEqualToData:[NSData dataWithContentsOfFile:lastPath]]) return YES;
+        if (![imageData writeToFile:filePath options:NSDataWritingAtomic error:error]) return NO;
+        lastPath = filePath;
+        lastTime = now;
+        return YES;
+    }
 }
 
 static NSURL *cleanVideoURL(NSURL *url) {
@@ -82,65 +86,75 @@ static NSURL *cleanVideoURL(NSURL *url) {
 }
 
 
-static NSString *gLastSavedVideoURLString = nil;
-static NSTimeInterval gLastSavedVideoTime = 0;
-
+// Called only by background save jobs. Keep the response on disk until validated.
 - (BOOL)saveVideoFromURL:(NSURL *)videoURL forUsername:(NSString *)username error:(NSError **)error {
-    if (!videoURL || !username || username.length == 0) return NO;
-    
     videoURL = cleanVideoURL(videoURL);
-    NSString *urlKey = videoURL.absoluteString;
-    NSTimeInterval now = [NSDate timeIntervalSinceReferenceDate];
-    
-    if (gLastSavedVideoURLString && [gLastSavedVideoURLString isEqualToString:urlKey] && (now - gLastSavedVideoTime < 5.0)) {
-        NSLog(@"[InstaPlus] Deduplication: video already saved within last 5s. Skipping duplicate save.");
-        return YES;
+    if (!videoURL) return NO;
+    NSString *folder = [[self baseGalleryPath] stringByAppendingPathComponent:galleryUser(username)];
+    NSString *key = [folder stringByAppendingFormat:@"|%@", videoURL.absoluteString];
+    NSFileManager *fm = NSFileManager.defaultManager;
+    static NSString *lastKey, *lastPath;
+    static NSTimeInterval lastTime;
+    @synchronized (self) {
+        if ([key isEqualToString:lastKey] && NSDate.timeIntervalSinceReferenceDate - lastTime < 5 &&
+            [fm fileExistsAtPath:lastPath]) return YES;
     }
-    
-    gLastSavedVideoURLString = urlKey;
-    gLastSavedVideoTime = now;
-    
-    NSString *userFolderPath = [[self baseGalleryPath] stringByAppendingPathComponent:username];
-    NSFileManager *fm = [NSFileManager defaultManager];
-    
-    if (![fm fileExistsAtPath:userFolderPath]) {
-        [fm createDirectoryAtPath:userFolderPath withIntermediateDirectories:YES attributes:nil error:error];
-    }
-    
-    NSString *fileName = [NSString stringWithFormat:@"video_%@.mp4", [[NSUUID UUID] UUIDString]];
-    NSString *filePath = [userFolderPath stringByAppendingPathComponent:fileName];
-    
-    BOOL success = NO;
-    if ([videoURL isFileURL]) {
-        NSLog(@"[InstaPlus] saveVideoFromURL: isFileURL: %@", videoURL.absoluteString);
-        success = [fm copyItemAtURL:videoURL toURL:[NSURL fileURLWithPath:filePath] error:error];
+    if (![fm createDirectoryAtPath:folder withIntermediateDirectories:YES attributes:nil error:error]) return NO;
+    NSString *name = [NSString stringWithFormat:@"video_%@.mp4", NSUUID.UUID.UUIDString];
+    NSURL *destination = [NSURL fileURLWithPath:[folder stringByAppendingPathComponent:name]];
+    NSURL *stage = [NSURL fileURLWithPath:[NSTemporaryDirectory() stringByAppendingPathComponent:name]];
+    if (videoURL.isFileURL) {
+        if (![fm copyItemAtURL:videoURL toURL:stage error:error]) return NO;
     } else {
-        NSLog(@"[InstaPlus] saveVideoFromURL: starting download for URL: %@", videoURL.absoluteString);
+        dispatch_semaphore_t done = dispatch_semaphore_create(0);
+        __block NSError *failure = nil;
         NSMutableURLRequest *request = [NSMutableURLRequest requestWithURL:videoURL];
-        
-        dispatch_semaphore_t semaphore = dispatch_semaphore_create(0);
-        __block NSData *downloadedData = nil;
-        __block NSError *downloadError = nil;
-        
-        NSURLSessionDataTask *task = [[NSURLSession sharedSession] dataTaskWithRequest:request completionHandler:^(NSData * _Nullable data, NSURLResponse * _Nullable response, NSError * _Nullable err) {
-            downloadedData = data;
-            downloadError = err;
-            dispatch_semaphore_signal(semaphore);
+        request.timeoutInterval = 60;
+        NSURLSessionDownloadTask *task = [NSURLSession.sharedSession downloadTaskWithRequest:request completionHandler:^(NSURL *file, NSURLResponse *response, NSError *err) {
+            failure = err;
+            if (!failure) {
+                NSInteger code = [response isKindOfClass:NSHTTPURLResponse.class] ? [(NSHTTPURLResponse *)response statusCode] : 0;
+                if (code != 200 || !file) {
+                    failure = [NSError errorWithDomain:NSURLErrorDomain code:NSURLErrorBadServerResponse userInfo:@{NSLocalizedDescriptionKey: [NSString stringWithFormat:@"HTTP %ld", (long)code]}];
+                } else {
+                    [fm moveItemAtURL:file toURL:stage error:&failure];
+                }
+            }
+            dispatch_semaphore_signal(done);
         }];
         [task resume];
-        
-        dispatch_semaphore_wait(semaphore, dispatch_time(DISPATCH_TIME_NOW, 60 * NSEC_PER_SEC));
-        
-        if (downloadedData && downloadedData.length > 10000) {
-            NSLog(@"[InstaPlus] saveVideoFromURL: Download finished. Size: %lu bytes", (unsigned long)downloadedData.length);
-            success = [downloadedData writeToFile:filePath options:NSDataWritingAtomic error:error];
-        } else {
-            NSLog(@"[InstaPlus] saveVideoFromURL: Download failed or size too small. Error: %@", downloadError);
-            if (error && downloadError) *error = downloadError;
+        if (dispatch_semaphore_wait(done, dispatch_time(DISPATCH_TIME_NOW, 120 * NSEC_PER_SEC))) {
+            [task cancel];
+            dispatch_semaphore_wait(done, DISPATCH_TIME_FOREVER);
+            [fm removeItemAtURL:stage error:nil];
+            failure = [NSError errorWithDomain:NSURLErrorDomain code:NSURLErrorTimedOut userInfo:nil];
+        }
+        if (failure) {
+            if (error) *error = failure;
+            return NO;
         }
     }
-    
-    return success;
+    AVURLAsset *asset = [AVURLAsset URLAssetWithURL:stage options:nil];
+    if (![asset tracksWithMediaType:AVMediaTypeVideo].count) {
+        [fm removeItemAtURL:stage error:nil];
+        if (error) *error = [NSError errorWithDomain:NSURLErrorDomain code:NSURLErrorCannotDecodeContentData userInfo:nil];
+        return NO;
+    }
+    @synchronized (self) {
+        if ([key isEqualToString:lastKey] && NSDate.timeIntervalSinceReferenceDate - lastTime < 5 &&
+            [fm fileExistsAtPath:lastPath]) {
+            [fm removeItemAtURL:stage error:nil];
+            return YES;
+        }
+        if (![fm moveItemAtURL:stage toURL:destination error:error]) {
+            [fm removeItemAtURL:stage error:nil];
+            return NO;
+        }
+        lastKey = key;
+        lastTime = NSDate.timeIntervalSinceReferenceDate;
+        lastPath = destination.path;
+        return YES;
+    }
 }
 
 - (NSArray<NSString *> *)getSavedUsernames {
@@ -236,6 +250,15 @@ static NSTimeInterval gLastSavedVideoTime = 0;
     NSFileManager *fm = [NSFileManager defaultManager];
     if ([fm fileExistsAtPath:userFolderPath]) {
         return [fm removeItemAtPath:userFolderPath error:error];
+    }
+    return YES;
+}
+
+- (BOOL)deleteAllGalleries:(NSError **)error {
+    NSString *basePath = [self baseGalleryPath];
+    NSFileManager *fm = [NSFileManager defaultManager];
+    if ([fm fileExistsAtPath:basePath]) {
+        return [fm removeItemAtPath:basePath error:error];
     }
     return YES;
 }

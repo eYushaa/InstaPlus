@@ -19,14 +19,16 @@
 @property (nonatomic, strong) UIBarButtonItem *selectAllItem;
 @property (nonatomic, strong) UIPanGestureRecognizer *panGesture;
 @property (nonatomic, assign) BOOL isSelectingWithPan;
+@property (nonatomic, strong) CADisplayLink *autoScrollTimer;
+@property (nonatomic, assign) CGPoint lastPanLocation;
 @end
 
-@interface SingleMediaViewController : UIViewController
+@interface SingleMediaItemViewController : UIViewController
+@property (nonatomic, assign) NSInteger index;
 @property (nonatomic, strong) NSString *mediaPath;
-@property (nonatomic, copy) void (^onDelete)(NSString *path);
 @end
 
-@implementation SingleMediaViewController
+@implementation SingleMediaItemViewController
 - (void)viewDidLoad {
     [super viewDidLoad];
     self.view.backgroundColor = [UIColor blackColor];
@@ -51,6 +53,35 @@
         fullImageView.autoresizingMask = UIViewAutoresizingFlexibleWidth | UIViewAutoresizingFlexibleHeight;
         [self.view addSubview:fullImageView];
     }
+}
+@end
+
+@interface MediaPageViewController : UIViewController <UIPageViewControllerDataSource, UIPageViewControllerDelegate>
+@property (nonatomic, strong) NSArray<NSString *> *mediaPaths;
+@property (nonatomic, assign) NSInteger initialIndex;
+@property (nonatomic, copy) void (^onDataChanged)(void);
+@property (nonatomic, strong) UIPageViewController *pageViewController;
+@end
+
+@implementation MediaPageViewController
+
+- (void)viewDidLoad {
+    [super viewDidLoad];
+    self.view.backgroundColor = [UIColor blackColor];
+
+    self.pageViewController = [[UIPageViewController alloc] initWithTransitionStyle:UIPageViewControllerTransitionStyleScroll navigationOrientation:UIPageViewControllerNavigationOrientationHorizontal options:nil];
+    self.pageViewController.dataSource = self;
+    self.pageViewController.delegate = self;
+
+    SingleMediaItemViewController *initialVC = [self viewControllerAtIndex:self.initialIndex];
+    if (initialVC) {
+        [self.pageViewController setViewControllers:@[initialVC] direction:UIPageViewControllerNavigationDirectionForward animated:NO completion:nil];
+    }
+
+    [self addChildViewController:self.pageViewController];
+    [self.view addSubview:self.pageViewController.view];
+    self.pageViewController.view.frame = self.view.bounds;
+    [self.pageViewController didMoveToParentViewController:self];
     
     UIBarButtonItem *closeBtn = [[UIBarButtonItem alloc] initWithTitle:L(@"close") style:UIBarButtonItemStyleDone target:self action:@selector(close)];
     self.navigationItem.rightBarButtonItem = closeBtn;
@@ -61,6 +92,36 @@
     UIBarButtonItem *exportBtn = [[UIBarButtonItem alloc] initWithTitle:L(@"export_to_camera_roll") style:UIBarButtonItemStylePlain target:self action:@selector(exportItem)];
     
     self.toolbarItems = @[delBtn, flex, exportBtn];
+    [self updateTitleForIndex:self.initialIndex];
+}
+
+- (void)updateTitleForIndex:(NSInteger)index {
+    self.title = [NSString stringWithFormat:@"%ld / %ld", (long)(index + 1), (long)self.mediaPaths.count];
+}
+
+- (SingleMediaItemViewController *)viewControllerAtIndex:(NSInteger)index {
+    if (index < 0 || index >= self.mediaPaths.count) return nil;
+    SingleMediaItemViewController *vc = [[SingleMediaItemViewController alloc] init];
+    vc.index = index;
+    vc.mediaPath = self.mediaPaths[index];
+    return vc;
+}
+
+- (UIViewController *)pageViewController:(UIPageViewController *)pageViewController viewControllerBeforeViewController:(UIViewController *)viewController {
+    NSInteger index = ((SingleMediaItemViewController *)viewController).index;
+    return [self viewControllerAtIndex:index - 1];
+}
+
+- (UIViewController *)pageViewController:(UIPageViewController *)pageViewController viewControllerAfterViewController:(UIViewController *)viewController {
+    NSInteger index = ((SingleMediaItemViewController *)viewController).index;
+    return [self viewControllerAtIndex:index + 1];
+}
+
+- (void)pageViewController:(UIPageViewController *)pageViewController didFinishAnimating:(BOOL)finished previousViewControllers:(NSArray<UIViewController *> *)previousViewControllers transitionCompleted:(BOOL)completed {
+    if (completed) {
+        SingleMediaItemViewController *currentVC = (SingleMediaItemViewController *)[pageViewController.viewControllers firstObject];
+        [self updateTitleForIndex:currentVC.index];
+    }
 }
 
 - (void)close {
@@ -68,26 +129,49 @@
 }
 
 - (void)deleteItem {
+    SingleMediaItemViewController *currentVC = (SingleMediaItemViewController *)[self.pageViewController.viewControllers firstObject];
+    if (!currentVC) return;
+
     UIAlertController *alert = [UIAlertController alertControllerWithTitle:L(@"delete") message:L(@"delete_media_confirm") preferredStyle:UIAlertControllerStyleAlert];
     [alert addAction:[UIAlertAction actionWithTitle:L(@"cancel") style:UIAlertActionStyleCancel handler:nil]];
     [alert addAction:[UIAlertAction actionWithTitle:L(@"delete") style:UIAlertActionStyleDestructive handler:^(UIAlertAction * _Nonnull action) {
-        if (self.onDelete) {
-            self.onDelete(self.mediaPath);
+        [[LocalPhotoManager sharedManager] deleteMediaAtPath:currentVC.mediaPath error:nil];
+
+        NSMutableArray *mutPaths = [self.mediaPaths mutableCopy];
+        [mutPaths removeObjectAtIndex:currentVC.index];
+        self.mediaPaths = mutPaths;
+
+        if (self.onDataChanged) {
+            self.onDataChanged();
         }
-        [self close];
+
+        if (self.mediaPaths.count == 0) {
+            [self close];
+        } else {
+            NSInteger nextIndex = currentVC.index;
+            if (nextIndex >= self.mediaPaths.count) {
+                nextIndex = self.mediaPaths.count - 1;
+            }
+            SingleMediaItemViewController *nextVC = [self viewControllerAtIndex:nextIndex];
+            [self.pageViewController setViewControllers:@[nextVC] direction:UIPageViewControllerNavigationDirectionForward animated:YES completion:nil];
+            [self updateTitleForIndex:nextIndex];
+        }
     }]];
     [self presentViewController:alert animated:YES completion:nil];
 }
 
 - (void)exportItem {
+    SingleMediaItemViewController *currentVC = (SingleMediaItemViewController *)[self.pageViewController.viewControllers firstObject];
+    if (!currentVC) return;
+
     [PHPhotoLibrary requestAuthorization:^(PHAuthorizationStatus status) {
         if (status == PHAuthorizationStatusAuthorized) {
             [[PHPhotoLibrary sharedPhotoLibrary] performChanges:^{
-                NSString *lower = self.mediaPath.lowercaseString;
+                NSString *lower = currentVC.mediaPath.lowercaseString;
                 if ([lower hasSuffix:@".mp4"] || [lower hasSuffix:@".mov"]) {
-                    [PHAssetChangeRequest creationRequestForAssetFromVideoAtFileURL:[NSURL fileURLWithPath:self.mediaPath]];
+                    [PHAssetChangeRequest creationRequestForAssetFromVideoAtFileURL:[NSURL fileURLWithPath:currentVC.mediaPath]];
                 } else {
-                    [PHAssetChangeRequest creationRequestForAssetFromImageAtFileURL:[NSURL fileURLWithPath:self.mediaPath]];
+                    [PHAssetChangeRequest creationRequestForAssetFromImageAtFileURL:[NSURL fileURLWithPath:currentVC.mediaPath]];
                 }
             } completionHandler:^(BOOL success, NSError * _Nullable error) {
                 dispatch_async(dispatch_get_main_queue(), ^{
@@ -105,6 +189,7 @@
         }
     }];
 }
+
 @end
 
 @implementation UserGalleryViewController
@@ -240,33 +325,78 @@
 }
 
 - (void)handlePanGesture:(UIPanGestureRecognizer *)gesture {
-    CGPoint location = [gesture locationInView:self.collectionView];
-    NSIndexPath *indexPath = [self.collectionView indexPathForItemAtPoint:location];
+    CGPoint location = [gesture locationInView:self.view];
+    self.lastPanLocation = location;
+
+    CGPoint collectionLocation = [gesture locationInView:self.collectionView];
+    NSIndexPath *indexPath = [self.collectionView indexPathForItemAtPoint:collectionLocation];
     
     if (gesture.state == UIGestureRecognizerStateBegan) {
+        [self startAutoScroll];
         if (indexPath) {
             self.isSelectingWithPan = ![self.selectedIndexPaths containsObject:indexPath];
-            if (self.isSelectingWithPan) {
-                [self.selectedIndexPaths addObject:indexPath];
-            } else {
-                [self.selectedIndexPaths removeObject:indexPath];
-            }
+            [self processSelectionAtLocation:collectionLocation];
+        }
+    } else if (gesture.state == UIGestureRecognizerStateChanged) {
+        [self processSelectionAtLocation:collectionLocation];
+    } else if (gesture.state == UIGestureRecognizerStateEnded || gesture.state == UIGestureRecognizerStateCancelled || gesture.state == UIGestureRecognizerStateFailed) {
+        [self stopAutoScroll];
+    }
+}
+
+- (void)processSelectionAtLocation:(CGPoint)location {
+    NSIndexPath *indexPath = [self.collectionView indexPathForItemAtPoint:location];
+    if (indexPath) {
+        BOOL currentlySelected = [self.selectedIndexPaths containsObject:indexPath];
+        if (self.isSelectingWithPan && !currentlySelected) {
+            [self.selectedIndexPaths addObject:indexPath];
+            [self.collectionView reloadItemsAtIndexPaths:@[indexPath]];
+            [self updateToolbarButtons];
+        } else if (!self.isSelectingWithPan && currentlySelected) {
+            [self.selectedIndexPaths removeObject:indexPath];
             [self.collectionView reloadItemsAtIndexPaths:@[indexPath]];
             [self updateToolbarButtons];
         }
-    } else if (gesture.state == UIGestureRecognizerStateChanged) {
-        if (indexPath) {
-            BOOL currentlySelected = [self.selectedIndexPaths containsObject:indexPath];
-            if (self.isSelectingWithPan && !currentlySelected) {
-                [self.selectedIndexPaths addObject:indexPath];
-                [self.collectionView reloadItemsAtIndexPaths:@[indexPath]];
-                [self updateToolbarButtons];
-            } else if (!self.isSelectingWithPan && currentlySelected) {
-                [self.selectedIndexPaths removeObject:indexPath];
-                [self.collectionView reloadItemsAtIndexPaths:@[indexPath]];
-                [self updateToolbarButtons];
-            }
-        }
+    }
+}
+
+- (void)startAutoScroll {
+    if (!self.autoScrollTimer) {
+        self.autoScrollTimer = [CADisplayLink displayLinkWithTarget:self selector:@selector(autoScrollTick)];
+        [self.autoScrollTimer addToRunLoop:[NSRunLoop mainRunLoop] forMode:NSRunLoopCommonModes];
+    }
+}
+
+- (void)stopAutoScroll {
+    if (self.autoScrollTimer) {
+        [self.autoScrollTimer invalidate];
+        self.autoScrollTimer = nil;
+    }
+}
+
+- (void)autoScrollTick {
+    CGFloat topEdge = 100;
+    CGFloat bottomEdge = self.view.bounds.size.height - 100;
+    CGFloat scrollSpeed = 0;
+
+    if (self.lastPanLocation.y < topEdge) {
+        scrollSpeed = -15.0 * ((topEdge - self.lastPanLocation.y) / topEdge);
+    } else if (self.lastPanLocation.y > bottomEdge) {
+        scrollSpeed = 15.0 * ((self.lastPanLocation.y - bottomEdge) / 100.0);
+    }
+
+    if (scrollSpeed != 0) {
+        CGPoint offset = self.collectionView.contentOffset;
+        offset.y += scrollSpeed;
+
+        CGFloat maxOffsetY = self.collectionView.contentSize.height - self.collectionView.bounds.size.height + self.collectionView.contentInset.bottom;
+        CGFloat minOffsetY = -self.collectionView.contentInset.top;
+
+        offset.y = MAX(minOffsetY, MIN(maxOffsetY, offset.y));
+        self.collectionView.contentOffset = offset;
+
+        CGPoint collectionLocation = [self.view convertPoint:self.lastPanLocation toView:self.collectionView];
+        [self processSelectionAtLocation:collectionLocation];
     }
 }
 
@@ -392,12 +522,10 @@
     
     [collectionView deselectItemAtIndexPath:indexPath animated:YES];
     
-    NSString *path = self.mediaPaths[indexPath.item];
-    
-    SingleMediaViewController *singleVC = [[SingleMediaViewController alloc] init];
-    singleVC.mediaPath = path;
-    singleVC.onDelete = ^(NSString *deletedPath) {
-        [[LocalPhotoManager sharedManager] deleteMediaAtPath:deletedPath error:nil];
+    MediaPageViewController *pageVC = [[MediaPageViewController alloc] init];
+    pageVC.mediaPaths = self.mediaPaths;
+    pageVC.initialIndex = indexPath.item;
+    pageVC.onDataChanged = ^{
         if ([self.username isEqualToString:L(@"all")]) {
             self.mediaPaths = [[LocalPhotoManager sharedManager] getAllMedia];
         } else {
@@ -406,7 +534,7 @@
         [self.collectionView reloadData];
     };
     
-    UINavigationController *nav = [[UINavigationController alloc] initWithRootViewController:singleVC];
+    UINavigationController *nav = [[UINavigationController alloc] initWithRootViewController:pageVC];
     nav.navigationBar.barStyle = UIBarStyleBlack;
     nav.navigationBar.tintColor = [UIColor whiteColor];
     nav.toolbarHidden = NO;

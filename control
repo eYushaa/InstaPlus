@@ -1,7 +1,7 @@
 Package: com.egitim.instaplusv2
 Name: InstaPlusV2
 Depends: mobilesubstrate
-Version: 1.0.0
+Version: 1.0.2-2
 Architecture: iphoneos-arm
 Description: Eğitim amaçlı iOS modlama projesi
 Maintainer: Egitim

@@ -15,6 +15,8 @@
 
 // Exposed for Tweak.x to deeply extract URL from highly nested Instagram objects
 + (NSURL *)deepExtractURLFromObject:(id)obj;
++ (NSURL *)videoURLFromPlaybackItem:(id)item;
++ (NSURL *)progressiveURL:(id)value;
 + (void)clearGlobalVideoCache;
 
 @end

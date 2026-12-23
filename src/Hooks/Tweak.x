@@ -85,7 +85,10 @@
         if ([vcClass containsString:@"VisualMessageViewer"] || [vcClass containsString:@"DirectVisualMessageViewer"] || [vcClass containsString:@"VisualMessageViewController"]) {
             if ([[NSUserDefaults standardUserDefaults] boolForKey:@"auto_save_visual_messages"]) {
                 dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(0.8 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
-                    [[DMMediaOverlayManager sharedManager] saveCurrentActiveMediaWithToast:YES];
+                    if (self.isViewLoaded && self.view.window && !self.presentedViewController &&
+                        [[NSUserDefaults standardUserDefaults] boolForKey:@"auto_save_visual_messages"]) {
+                        [[DMMediaOverlayManager sharedManager] saveCurrentActiveMediaWithToast:YES];
+                    }
                 });
             }
         }
@@ -126,24 +129,24 @@
 }
 %end
 
-%hook IGDirectVisualMessageViewerSession
-- (id)visualMessageViewerController:(id)arg1 didDetectScreenshotForVisualMessage:(id)arg2 atIndex:(NSInteger)arg3 {
-    if ([[NSUserDefaults standardUserDefaults] boolForKey:@"screenshot_protection"]) return nil;
-    return %orig;
+%hook _TtC34IGDirectVisualMessageViewerSession34IGDirectVisualMessageViewerSession
+- (void)visualMessageViewerController:(id)controller didDetectScreenshotForVisualMessage:(id)message atIndex:(NSInteger)index {
+    if ([[NSUserDefaults standardUserDefaults] boolForKey:@"screenshot_protection"]) return;
+    %orig;
 }
 %end
 
-%hook IGDirectVisualMessageReplayService
-- (id)visualMessageViewerController:(id)arg1 didDetectScreenshotForVisualMessage:(id)arg2 atIndex:(NSInteger)arg3 {
-    if ([[NSUserDefaults standardUserDefaults] boolForKey:@"screenshot_protection"]) return nil;
-    return %orig;
+%hook _TtC31IGDirectVisualMessageServiceKit34IGDirectVisualMessageReplayService
+- (void)visualMessageViewerController:(id)controller didDetectScreenshotForVisualMessage:(id)message atIndex:(NSInteger)index {
+    if ([[NSUserDefaults standardUserDefaults] boolForKey:@"screenshot_protection"]) return;
+    %orig;
 }
 %end
 
-%hook IGDirectVisualMessageReportService
-- (id)visualMessageViewerController:(id)arg1 didDetectScreenshotForVisualMessage:(id)arg2 atIndex:(NSInteger)arg3 {
-    if ([[NSUserDefaults standardUserDefaults] boolForKey:@"screenshot_protection"]) return nil;
-    return %orig;
+%hook IGDirectVisualMessageViewerEventHandler
+- (void)visualMessageViewerController:(id)controller didDetectScreenshotForVisualMessage:(id)message atIndex:(NSInteger)index {
+    if ([[NSUserDefaults standardUserDefaults] boolForKey:@"screenshot_protection"]) return;
+    %orig;
 }
 %end
 
@@ -164,7 +167,7 @@
 }
 %end
 
-%hook IGScreenshotObserverDelegate
+%hook _TtC32IGStoryScreenshotObserverHandler32IGStoryScreenshotObserverHandler
 - (void)screenshotObserverDidSeeScreenshotTaken:(id)arg1 {
     if ([[NSUserDefaults standardUserDefaults] boolForKey:@"screenshot_protection"]) return;
     %orig;
@@ -175,7 +178,7 @@
 }
 %end
 
-%hook IGDirectMediaViewerViewController
+%hook _TtC27IGDirectMediaViewerKitSwift33IGDirectMediaViewerViewController
 - (void)screenshotObserverDidSeeScreenshotTaken:(id)arg1 {
     if ([[NSUserDefaults standardUserDefaults] boolForKey:@"screenshot_protection"]) return;
     %orig;
@@ -186,7 +189,7 @@
 }
 %end
 
-%hook IGStoryViewerViewController
+%hook _TtC30IGStoryViewerScreenshotHandler30IGStoryViewerScreenshotHandler
 - (void)screenshotObserverDidSeeScreenshotTaken:(id)arg1 {
     if ([[NSUserDefaults standardUserDefaults] boolForKey:@"screenshot_protection"]) return;
     %orig;
@@ -238,18 +241,35 @@ id gLastPlayingMediaObject = nil;
 NSTimeInterval gLastPlayingVideoTime = 0;
 
 static void updateLastPlayingMedia(id media, NSURL *url) {
-    if (media) {
+    url = [MediaExtractor progressiveURL:url];
+    if (!media && !url) return;
+    void (^publish)(void) = ^{
         gLastPlayingMediaObject = media;
-    }
-    if (url) {
-        NSString *str = url.absoluteString.lowercaseString;
-        if ([str hasPrefix:@"http"] || [str hasPrefix:@"file:"]) {
-            gLastPlayingVideoURL = url;
-        }
-    }
-    if (media || url) {
+        gLastPlayingVideoURL = url;
         gLastPlayingVideoTime = [NSDate timeIntervalSinceReferenceDate];
+    };
+    if (NSThread.isMainThread) publish();
+    else dispatch_async(dispatch_get_main_queue(), publish);
+}
+
+static id playbackValue(id obj, NSString *key) {
+    @try {
+        if ([obj respondsToSelector:NSSelectorFromString(key)]) return [obj valueForKey:key];
+    } @catch (NSException *exception) {}
+    return nil;
+}
+
+static void capturePlayback(id player) {
+    id inner = playbackValue(player, @"videoPlayer") ?: player;
+    id video = playbackValue(inner, @"video");
+    id item = playbackValue(inner, @"currentItem");
+    NSURL *url = [MediaExtractor videoURLFromPlaybackItem:item];
+    if (!url) url = [MediaExtractor videoURLFromPlaybackItem:video];
+    if (!url) {
+        id asset = playbackValue(item, @"asset") ?: playbackValue(inner, @"asset") ?: playbackValue(inner, @"representation");
+        url = [MediaExtractor progressiveURL:playbackValue(asset, @"URL") ?: playbackValue(asset, @"url")];
     }
+    updateLastPlayingMedia(video, url);
 }
 
 %hook AVPlayer
@@ -281,204 +301,46 @@ static void updateLastPlayingMedia(id media, NSURL *url) {
 %hook FNFPlayer
 - (void)play {
     %orig;
-    @try {
-        id s = (id)self;
-        id asset = [s valueForKey:@"asset"];
-        if (!asset) asset = [s valueForKey:@"representation"];
-        if (asset) {
-            id url = [asset valueForKey:@"url"];
-            if ([url isKindOfClass:[NSURL class]]) updateLastPlayingMedia(nil, (NSURL *)url);
-            else if ([url isKindOfClass:[NSString class]]) updateLastPlayingMedia(nil, [NSURL URLWithString:(NSString *)url]);
-        }
-    } @catch (NSException *e) {}
+    capturePlayback(self);
 }
-
 - (void)setRate:(float)rate {
     %orig;
-    if (rate > 0.01) {
-        @try {
-            id s = (id)self;
-            id asset = [s valueForKey:@"asset"];
-            if (!asset) asset = [s valueForKey:@"representation"];
-            if (asset) {
-                id url = [asset valueForKey:@"url"];
-                if ([url isKindOfClass:[NSURL class]]) updateLastPlayingMedia(nil, (NSURL *)url);
-                else if ([url isKindOfClass:[NSString class]]) updateLastPlayingMedia(nil, [NSURL URLWithString:(NSString *)url]);
-            }
-        } @catch (NSException *e) {}
-    }
+    if (rate > 0) capturePlayback(self);
+}
+- (void)setRate:(float)rate context:(id)context {
+    %orig;
+    if (rate > 0) capturePlayback(self);
 }
 %end
 
+// These two implementations have different return types on arm64.
 %hook IGFNFVideoPlayer
-- (void)play {
-    %orig;
-    @try {
-        id s = (id)self;
-        id media = [s valueForKey:@"media"];
-        if (!media) media = [s valueForKey:@"video"];
-        id url = nil;
-        if (media) {
-            id u = [media valueForKey:@"videoURL"];
-            if ([u isKindOfClass:[NSURL class]]) url = (NSURL *)u;
-        }
-        updateLastPlayingMedia(media, url);
-    } @catch (NSException *e) {}
+- (NSInteger)playWithReason:(NSInteger)reason callsiteContext:(id)context {
+    NSInteger result = %orig;
+    capturePlayback(self);
+    return result;
 }
 %end
 
-%hook IGVideoPlayer
-- (void)play {
+%hook _TtC21IGVideoPlayerKitSwift13IGVideoPlayer
+- (void)playWithReason:(NSInteger)reason callsiteContext:(id)context {
     %orig;
-    @try {
-        id s = (id)self;
-        id media = [s valueForKey:@"media"];
-        if (!media) media = [s valueForKey:@"video"];
-        id url = nil;
-        if (media) {
-            id u = [media valueForKey:@"videoURL"];
-            if ([u isKindOfClass:[NSURL class]]) url = (NSURL *)u;
-        }
-        updateLastPlayingMedia(media, url);
-    } @catch (NSException *e) {}
-}
-%end
-
-%hook IGDirectVisualMessageViewerViewController
-- (void)viewDidAppear:(BOOL)animated {
-    %orig;
-    @try {
-        id s = (id)self;
-        id item = nil;
-        @try {
-            id ds = [s valueForKey:@"_dataSource"] ?: [s valueForKey:@"dataSource"];
-            if (ds) {
-                id msg = [ds valueForKey:@"_currentMessage"] ?: [ds valueForKey:@"currentMessage"];
-                if (!msg) {
-                    id visualMsgs = [ds valueForKey:@"visualMessages"];
-                    if ([visualMsgs isKindOfClass:[NSArray class]] && [(NSArray *)visualMsgs count] > 0) {
-                        NSNumber *idx = [s valueForKey:@"_currentVisualMessageIndex"];
-                        NSInteger i = idx ? [idx integerValue] : 0;
-                        if (i >= 0 && i < [(NSArray *)visualMsgs count]) {
-                            msg = [(NSArray *)visualMsgs objectAtIndex:i];
-                        }
-                    }
-                }
-                if (msg) {
-                    item = [msg valueForKey:@"rawVideo"] ?: [msg valueForKey:@"video"] ?: [msg valueForKey:@"rawPhoto"] ?: [msg valueForKey:@"photo"];
-                    if (!item) item = msg;
-                }
-            }
-        } @catch(NSException *ex) {}
-        if (!item) {
-            item = [s valueForKey:@"currentMedia"] ?: [s valueForKey:@"currentVisualMessage"] ?: [s valueForKey:@"media"] ?: [s valueForKey:@"item"] ?: [s valueForKey:@"currentItem"];
-        }
-        id url = nil;
-        if (item) {
-            url = [MediaExtractor deepExtractURLFromObject:item];
-        }
-        if (!url) {
-            url = [MediaExtractor deepExtractURLFromObject:s];
-        }
-        
-        updateLastPlayingMedia(item ?: self, url);
-    } @catch(NSException *e) {}
+    capturePlayback(self);
 }
 %end
 
 %hook IGDirectVisualMessageViewerController
 - (void)viewDidAppear:(BOOL)animated {
     %orig;
-    @try {
-        id s = (id)self;
-        id item = nil;
-        @try {
-            id ds = [s valueForKey:@"_dataSource"] ?: [s valueForKey:@"dataSource"];
-            if (ds) {
-                id msg = [ds valueForKey:@"_currentMessage"] ?: [ds valueForKey:@"currentMessage"];
-                if (!msg) {
-                    id visualMsgs = [ds valueForKey:@"visualMessages"];
-                    if ([visualMsgs isKindOfClass:[NSArray class]] && [(NSArray *)visualMsgs count] > 0) {
-                        NSNumber *idx = [s valueForKey:@"_currentVisualMessageIndex"];
-                        NSInteger i = idx ? [idx integerValue] : 0;
-                        if (i >= 0 && i < [(NSArray *)visualMsgs count]) {
-                            msg = [(NSArray *)visualMsgs objectAtIndex:i];
-                        }
-                    }
-                }
-                if (msg) {
-                    item = [msg valueForKey:@"rawVideo"] ?: [msg valueForKey:@"video"] ?: [msg valueForKey:@"rawPhoto"] ?: [msg valueForKey:@"photo"];
-                    if (!item) item = msg;
-                }
-            }
-        } @catch(NSException *ex) {}
-        if (!item) {
-            item = [s valueForKey:@"currentMedia"] ?: [s valueForKey:@"currentVisualMessage"] ?: [s valueForKey:@"media"] ?: [s valueForKey:@"item"] ?: [s valueForKey:@"currentItem"];
-        }
-        id url = nil;
-        if (item) {
-            url = [MediaExtractor deepExtractURLFromObject:item];
-        }
-        if (!url) {
-            url = [MediaExtractor deepExtractURLFromObject:s];
-        }
-        
-        updateLastPlayingMedia(item ?: self, url);
-    } @catch(NSException *e) {}
+    id message = playbackValue(self, @"currentVisualMessage") ?: playbackValue(self, @"currentMedia");
+    if (message) updateLastPlayingMedia(message, nil);
 }
-%end
-
-%hook IGDirectVisualMessagePlayer
-- (void)play {
+- (void)storyPlayerMediaView:(id)view willLoadURL:(id)value {
     %orig;
-    @try {
-        id s = (id)self;
-        id media = [s valueForKey:@"media"];
-        if (!media) media = [s valueForKey:@"video"];
-        if (!media) media = [s valueForKey:@"item"];
-        id url = nil;
-        if (media) {
-            id u = [media valueForKey:@"videoURL"];
-            if (!u) u = [media valueForKey:@"url"];
-            if ([u isKindOfClass:[NSURL class]]) {
-                url = (NSURL *)u;
-            } else if ([u isKindOfClass:[NSString class]]) {
-                url = [NSURL URLWithString:(NSString *)u];
-            }
-        }
-        
-        if (!url) {
-            url = [MediaExtractor deepExtractURLFromObject:media ?: self];
-        }
-        
-        updateLastPlayingMedia(media, url);
-    } @catch(NSException *e) {}
-}
-%end
-
-%hook IGDirectVideoCell
-- (void)configureWithViewModel:(id)viewModel {
-    %orig;
-    @try {
-        if (viewModel) {
-            id video = [viewModel valueForKey:@"video"];
-            id url = nil;
-            if (video) {
-                id u = [video valueForKey:@"videoURL"];
-                if ([u isKindOfClass:[NSURL class]]) {
-                    url = (NSURL *)u;
-                } else if ([u isKindOfClass:[NSString class]]) {
-                    url = [NSURL URLWithString:(NSString *)u];
-                }
-            }
-            
-            if (!url) {
-                url = [MediaExtractor deepExtractURLFromObject:video ?: viewModel];
-            }
-            
-            updateLastPlayingMedia(video ?: viewModel, url);
-        }
-    } @catch(NSException *e) {}
+    NSURL *url = [MediaExtractor progressiveURL:value];
+    if (url && [@[@"mp4", @"mov", @"m4v"] containsObject:url.pathExtension.lowercaseString]) {
+        updateLastPlayingMedia(nil, url);
+    }
 }
 %end
 
@@ -522,6 +384,7 @@ static void showActionConfirmationAlert(NSString *actionTitle, void (^onConfirm)
             _Pragma("clang diagnostic push") \
             _Pragma("clang diagnostic ignored \"-Warc-performSelector-leaks\"") \
             [weakSelf performSelector:currentSel withObject:savedArg1]; \
+            FLAG = NO; \
             _Pragma("clang diagnostic pop") \
         }); \
         return; \
@@ -538,6 +401,7 @@ static void showActionConfirmationAlert(NSString *actionTitle, void (^onConfirm)
             _Pragma("clang diagnostic push") \
             _Pragma("clang diagnostic ignored \"-Warc-performSelector-leaks\"") \
             [weakSelf performSelector:currentSel]; \
+            FLAG = NO; \
             _Pragma("clang diagnostic pop") \
         }); \
         return; \
@@ -549,174 +413,71 @@ static BOOL _followConfirmBypassed = NO;
 static BOOL _audioCallConfirmBypassed = NO;
 static BOOL _videoCallConfirmBypassed = NO;
 
+%hook IGUFIInteractionCountsView
+- (void)_onLikeButtonPressed {
+    CONFIRM_BLOCK_START_0ARG(_likeConfirmBypassed, @"like_confirm", @"action_like_post")
+    %orig;
+}
+%end
+
 %hook IGUFIButtonBarView
-- (void)_onLikeButtonPressed:(id)arg1 { CONFIRM_BLOCK_START(_likeConfirmBypassed, @"like_confirm", @"action_like_post") %orig;
-}
-- (void)_onLikeButtonTapped:(id)arg1 { CONFIRM_BLOCK_START(_likeConfirmBypassed, @"like_confirm", @"action_like_post") %orig;
-}
-- (void)_likeButtonTapped:(id)arg1 { CONFIRM_BLOCK_START(_likeConfirmBypassed, @"like_confirm", @"action_like_post") %orig;
-}
-- (void)_likeButtonPressed:(id)arg1 { CONFIRM_BLOCK_START(_likeConfirmBypassed, @"like_confirm", @"action_like_post") %orig;
-}
-- (void)_didTapLikeButton:(id)arg1 { CONFIRM_BLOCK_START(_likeConfirmBypassed, @"like_confirm", @"action_like_post") %orig;
-}
-- (void)onLikeButtonPressed:(id)arg1 { CONFIRM_BLOCK_START(_likeConfirmBypassed, @"like_confirm", @"action_like_post") %orig;
-}
-- (void)onLikeButtonTapped:(id)arg1 { CONFIRM_BLOCK_START(_likeConfirmBypassed, @"like_confirm", @"action_like_post") %orig;
-}
-- (void)likeButtonTapped:(id)arg1 { CONFIRM_BLOCK_START(_likeConfirmBypassed, @"like_confirm", @"action_like_post") %orig;
-}
-- (void)likeButtonPressed:(id)arg1 { CONFIRM_BLOCK_START(_likeConfirmBypassed, @"like_confirm", @"action_like_post") %orig;
-}
-- (void)didTapLikeButton:(id)arg1 { CONFIRM_BLOCK_START(_likeConfirmBypassed, @"like_confirm", @"action_like_post") %orig;
+- (void)_onLikeButtonPressed { CONFIRM_BLOCK_START_0ARG(_likeConfirmBypassed, @"like_confirm", @"action_like_post") %orig;
 }
 %end
 
-%hook IGFeedItemUFIHandler
-- (void)ufiButtonBarDidTapLikeButton:(id)arg1 { CONFIRM_BLOCK_START(_likeConfirmBypassed, @"like_confirm", @"action_like_post") %orig;
-}
-- (void)feedItemUFIButtonBarDidTapLikeButton:(id)arg1 { CONFIRM_BLOCK_START(_likeConfirmBypassed, @"like_confirm", @"action_like_post") %orig;
-}
-%end
-
-%hook IGSundialUFIButtonBar
-- (void)_onLikeButtonPressed:(id)arg1 { CONFIRM_BLOCK_START(_likeConfirmBypassed, @"like_confirm", @"action_like_post") %orig;
-}
-- (void)_onLikeButtonTapped:(id)arg1 { CONFIRM_BLOCK_START(_likeConfirmBypassed, @"like_confirm", @"action_like_post") %orig;
-}
-- (void)onLikeButtonTapped:(id)arg1 { CONFIRM_BLOCK_START(_likeConfirmBypassed, @"like_confirm", @"action_like_post") %orig;
-}
-- (void)likeButtonTapped:(id)arg1 { CONFIRM_BLOCK_START(_likeConfirmBypassed, @"like_confirm", @"action_like_post") %orig;
-}
-- (void)_didTapLikeButton:(id)arg1 { CONFIRM_BLOCK_START(_likeConfirmBypassed, @"like_confirm", @"action_like_post") %orig;
-}
-- (void)didTapLikeButton:(id)arg1 { CONFIRM_BLOCK_START(_likeConfirmBypassed, @"like_confirm", @"action_like_post") %orig;
-}
-%end
-
-%hook IGSundialUFIControlsView
-- (void)_onLikeButtonPressed:(id)arg1 { CONFIRM_BLOCK_START(_likeConfirmBypassed, @"like_confirm", @"action_like_post") %orig;
-}
-- (void)_onLikeButtonTapped:(id)arg1 { CONFIRM_BLOCK_START(_likeConfirmBypassed, @"like_confirm", @"action_like_post") %orig;
-}
-- (void)onLikeButtonTapped:(id)arg1 { CONFIRM_BLOCK_START(_likeConfirmBypassed, @"like_confirm", @"action_like_post") %orig;
-}
-- (void)likeButtonTapped:(id)arg1 { CONFIRM_BLOCK_START(_likeConfirmBypassed, @"like_confirm", @"action_like_post") %orig;
-}
-- (void)_didTapLikeButton:(id)arg1 { CONFIRM_BLOCK_START(_likeConfirmBypassed, @"like_confirm", @"action_like_post") %orig;
-}
-- (void)didTapLikeButton:(id)arg1 { CONFIRM_BLOCK_START(_likeConfirmBypassed, @"like_confirm", @"action_like_post") %orig;
-}
-%end
-
-%hook IGSundialViewerUFIOverlayView
-- (void)_onLikeButtonPressed:(id)arg1 { CONFIRM_BLOCK_START(_likeConfirmBypassed, @"like_confirm", @"action_like_post") %orig;
-}
-- (void)_onLikeButtonTapped:(id)arg1 { CONFIRM_BLOCK_START(_likeConfirmBypassed, @"like_confirm", @"action_like_post") %orig;
-}
-- (void)onLikeButtonTapped:(id)arg1 { CONFIRM_BLOCK_START(_likeConfirmBypassed, @"like_confirm", @"action_like_post") %orig;
-}
-- (void)likeButtonTapped:(id)arg1 { CONFIRM_BLOCK_START(_likeConfirmBypassed, @"like_confirm", @"action_like_post") %orig;
-}
-- (void)_didTapLikeButton:(id)arg1 { CONFIRM_BLOCK_START(_likeConfirmBypassed, @"like_confirm", @"action_like_post") %orig;
-}
-- (void)didTapLikeButton:(id)arg1 { CONFIRM_BLOCK_START(_likeConfirmBypassed, @"like_confirm", @"action_like_post") %orig;
+%hook _TtC27IGSundialCommonInteractions37IGSundialViewerInteractionCoordinator
+- (void)performLike:(id)target with:(id)media mediaIndex:(NSInteger)index userInfo:(id)info {
+    if ([[NSUserDefaults standardUserDefaults] boolForKey:@"like_confirm"]) {
+        showActionConfirmationAlert(L(@"action_like_post"), ^{
+            %orig(target, media, index, info);
+        });
+        return;
+    }
+    %orig;
 }
 %end
 
 %hook IGFeedPhotoView
-- (void)_onDoubleTap:(id)arg1 { CONFIRM_BLOCK_START(_doubleTapConfirmBypassed, @"like_confirm", @"action_double_tap_like") %orig;
-}
-- (void)onDoubleTap:(id)arg1 { CONFIRM_BLOCK_START(_doubleTapConfirmBypassed, @"like_confirm", @"action_double_tap_like") %orig;
+- (void)_onDoubleTap:(id)arg1 {
+    CONFIRM_BLOCK_START(_doubleTapConfirmBypassed, @"like_confirm", @"action_double_tap_like")
+    %orig;
 }
 %end
 
 %hook IGFeedItemVideoView
-- (void)_onDoubleTap:(id)arg1 { CONFIRM_BLOCK_START(_doubleTapConfirmBypassed, @"like_confirm", @"action_double_tap_like") %orig;
-}
-- (void)onDoubleTap:(id)arg1 { CONFIRM_BLOCK_START(_doubleTapConfirmBypassed, @"like_confirm", @"action_double_tap_like") %orig;
-}
-%end
-
-%hook IGFeedMediaView
-- (void)_onDoubleTap:(id)arg1 { CONFIRM_BLOCK_START(_doubleTapConfirmBypassed, @"like_confirm", @"action_double_tap_like") %orig;
-}
-- (void)onDoubleTap:(id)arg1 { CONFIRM_BLOCK_START(_doubleTapConfirmBypassed, @"like_confirm", @"action_double_tap_like") %orig;
+- (void)overlayViewDidDoubleTap:(id)arg1 {
+    CONFIRM_BLOCK_START(_doubleTapConfirmBypassed, @"like_confirm", @"action_double_tap_like")
+    %orig;
 }
 %end
 
-%hook IGSundialVideoPlaybackView
-- (void)_onDoubleTap:(id)arg1 { CONFIRM_BLOCK_START(_doubleTapConfirmBypassed, @"like_confirm", @"action_double_tap_like") %orig;
-}
-- (void)onDoubleTap:(id)arg1 { CONFIRM_BLOCK_START(_doubleTapConfirmBypassed, @"like_confirm", @"action_double_tap_like") %orig;
-}
-- (void)_didDoubleTap:(id)arg1 { CONFIRM_BLOCK_START(_doubleTapConfirmBypassed, @"like_confirm", @"action_double_tap_like") %orig;
-}
-- (void)didDoubleTap:(id)arg1 { CONFIRM_BLOCK_START(_doubleTapConfirmBypassed, @"like_confirm", @"action_double_tap_like") %orig;
-}
-%end
-
-%hook IGSundialViewerVideoDoubleTapHandler
-- (void)_onDoubleTap:(id)arg1 { CONFIRM_BLOCK_START(_doubleTapConfirmBypassed, @"like_confirm", @"action_double_tap_like") %orig;
-}
-- (void)onDoubleTap:(id)arg1 { CONFIRM_BLOCK_START(_doubleTapConfirmBypassed, @"like_confirm", @"action_double_tap_like") %orig;
-}
-- (void)_didDoubleTap:(id)arg1 { CONFIRM_BLOCK_START(_doubleTapConfirmBypassed, @"like_confirm", @"action_double_tap_like") %orig;
-}
-- (void)didDoubleTap:(id)arg1 { CONFIRM_BLOCK_START(_doubleTapConfirmBypassed, @"like_confirm", @"action_double_tap_like") %orig;
-}
-%end
-
-%hook IGSundialViewerDoubleTapToLikeController
-- (void)_onDoubleTap:(id)arg1 { CONFIRM_BLOCK_START(_doubleTapConfirmBypassed, @"like_confirm", @"action_double_tap_like") %orig;
-}
-- (void)onDoubleTap:(id)arg1 { CONFIRM_BLOCK_START(_doubleTapConfirmBypassed, @"like_confirm", @"action_double_tap_like") %orig;
-}
-- (void)_didDoubleTap:(id)arg1 { CONFIRM_BLOCK_START(_doubleTapConfirmBypassed, @"like_confirm", @"action_double_tap_like") %orig;
-}
-- (void)didDoubleTap:(id)arg1 { CONFIRM_BLOCK_START(_doubleTapConfirmBypassed, @"like_confirm", @"action_double_tap_like") %orig;
-}
-%end
-
-%hook IGFollowController
+%hook IGContextSheetHeaderView
 - (void)_didPressFollowButton { CONFIRM_BLOCK_START_0ARG(_followConfirmBypassed, @"follow_confirm", @"action_follow_user") %orig;
 }
 %end
 
+%hook IGMediaOverlayEarlyAccessView
+- (void)_didTapFollowButton { CONFIRM_BLOCK_START_0ARG(_followConfirmBypassed, @"follow_confirm", @"action_follow_user") %orig;
+}
+%end
+
+%hook _TtC11IGFollowing18IGFollowController
+- (void)didPressFollowButtonFromControlEvent { CONFIRM_BLOCK_START_0ARG(_followConfirmBypassed, @"follow_confirm", @"action_follow_user") %orig;
+}
+%end
+
 %hook IGDirectThreadCallButtonsCoordinator
-- (void)_didTapAudioButton:(id)arg1 { CONFIRM_BLOCK_START(_audioCallConfirmBypassed, @"call_confirm", @"action_voice_call") %orig;
+- (void)_didTapAudioButton { CONFIRM_BLOCK_START_0ARG(_audioCallConfirmBypassed, @"call_confirm", @"action_voice_call") %orig;
 }
-- (void)_didTapVideoButton:(id)arg1 { CONFIRM_BLOCK_START(_videoCallConfirmBypassed, @"call_confirm", @"action_video_call") %orig;
+- (void)_didTapVideoButton { CONFIRM_BLOCK_START_0ARG(_videoCallConfirmBypassed, @"call_confirm", @"action_video_call") %orig;
 }
-- (void)_audioButtonTapped:(id)arg1 { CONFIRM_BLOCK_START(_audioCallConfirmBypassed, @"call_confirm", @"action_voice_call") %orig;
+- (void)_didTapAudioJointButton {
+    CONFIRM_BLOCK_START_0ARG(_audioCallConfirmBypassed, @"call_confirm", @"action_voice_call")
+    %orig;
 }
-- (void)_videoButtonTapped:(id)arg1 { CONFIRM_BLOCK_START(_videoCallConfirmBypassed, @"call_confirm", @"action_video_call") %orig;
-}
-%end
-
-%hook IGDirectThreadHeaderViewController
-- (void)_didTapAudioButton:(id)arg1 { CONFIRM_BLOCK_START(_audioCallConfirmBypassed, @"call_confirm", @"action_voice_call") %orig;
-}
-- (void)_didTapVideoButton:(id)arg1 { CONFIRM_BLOCK_START(_videoCallConfirmBypassed, @"call_confirm", @"action_video_call") %orig;
-}
-- (void)_audioCallButtonTapped:(id)arg1 { CONFIRM_BLOCK_START(_audioCallConfirmBypassed, @"call_confirm", @"action_voice_call") %orig;
-}
-- (void)_videoCallButtonTapped:(id)arg1 { CONFIRM_BLOCK_START(_videoCallConfirmBypassed, @"call_confirm", @"action_video_call") %orig;
-}
-- (void)headerViewDidTapAudioCallButton:(id)arg1 { CONFIRM_BLOCK_START(_audioCallConfirmBypassed, @"call_confirm", @"action_voice_call") %orig;
-}
-- (void)headerViewDidTapVideoCallButton:(id)arg1 { CONFIRM_BLOCK_START(_videoCallConfirmBypassed, @"call_confirm", @"action_video_call") %orig;
-}
-%end
-
-%hook IGDirectThreadViewController
-- (void)_didTapAudioCall { CONFIRM_BLOCK_START_0ARG(_audioCallConfirmBypassed, @"call_confirm", @"action_voice_call") %orig;
-}
-- (void)_didTapVideoCall { CONFIRM_BLOCK_START_0ARG(_videoCallConfirmBypassed, @"call_confirm", @"action_video_call") %orig;
-}
-- (void)_audioCallButtonTapped:(id)arg1 { CONFIRM_BLOCK_START(_audioCallConfirmBypassed, @"call_confirm", @"action_voice_call") %orig;
-}
-- (void)_videoCallButtonTapped:(id)arg1 { CONFIRM_BLOCK_START(_videoCallConfirmBypassed, @"call_confirm", @"action_video_call") %orig;
+- (void)_didTapVideoJointButton {
+    CONFIRM_BLOCK_START_0ARG(_videoCallConfirmBypassed, @"call_confirm", @"action_video_call")
+    %orig;
 }
 %end
 
@@ -736,7 +497,7 @@ static BOOL _videoCallConfirmBypassed = NO;
 }
 %end
 
-%hook IGDirectThreadViewListAdapterDataSource
+%hook _TtC39IGDirectThreadViewListAdapterDataSource39IGDirectThreadViewListAdapterDataSource
 - (BOOL)shouldUpdateLastSeenMessage {
     if ([[NSUserDefaults standardUserDefaults] boolForKey:@"no_seen_receipt"]) {
         return NO;
@@ -832,6 +593,9 @@ static BOOL _videoCallConfirmBypassed = NO;
 
 %hook IGDirectVisualMessageViewerEventHandler
 - (void)visualMessageViewerController:(id)arg1 didBeginPlaybackForVisualMessage:(id)arg2 atIndex:(NSInteger)arg3 {
+    id video = playbackValue(arg2, @"rawVideo") ?: playbackValue(arg2, @"video");
+    if (video) updateLastPlayingMedia(video, nil);
+    else if (NSThread.isMainThread) [MediaExtractor clearGlobalVideoCache];
     if ([[NSUserDefaults standardUserDefaults] boolForKey:@"disable_view_once_limitations"]) {
         return; // Sunucuya izlendi bildirimi gitmesini engelle
     }
@@ -871,15 +635,11 @@ static NSArray *removeSponsoredFeedItems(NSArray *objs) {
     }
     NSMutableArray *filtered = [NSMutableArray array];
     for (id obj in objs) {
-        if ([obj isKindOfClass:objc_getClass("IGFeedItem")]) {
-            @try {
-                id sponsored = [obj valueForKey:@"isSponsored"];
-                id sponsoredApp = [obj valueForKey:@"isSponsoredApp"];
-                if (([sponsored respondsToSelector:@selector(boolValue)] && [sponsored boolValue]) ||
-                    ([sponsoredApp respondsToSelector:@selector(boolValue)] && [sponsoredApp boolValue])) {
-                    continue;
-                }
-            } @catch(NSException *e) {}
+        id sponsored = playbackValue(obj, @"isSponsored");
+        id sponsoredApp = playbackValue(obj, @"isSponsoredApp");
+        if (([sponsored isKindOfClass:NSNumber.class] && [sponsored boolValue]) ||
+            ([sponsoredApp isKindOfClass:NSNumber.class] && [sponsoredApp boolValue])) {
+            continue;
         } else if ([obj isKindOfClass:objc_getClass("IGAdItem")]) {
             continue;
         } else if ([obj isKindOfClass:objc_getClass("IGDiscoveryGridItem")]) {
@@ -899,7 +659,7 @@ static NSArray *removeSponsoredFeedItems(NSArray *objs) {
 }
 %end
 
-%hook IGExploreListKitDataSource
+%hook _TtC28IGExploreViewControllerSwift26IGExploreListKitDataSource
 - (NSArray *)objectsForListAdapter:(id)arg1 {
     NSArray *orig = %orig;
     return removeSponsoredFeedItems(orig);
@@ -1100,4 +860,5 @@ static void clearInstantImageAfterDelay(void) {
     };
     [[NSUserDefaults standardUserDefaults] registerDefaults:defaults];
     [[NSUserDefaults standardUserDefaults] synchronize];
+    %init;
 }

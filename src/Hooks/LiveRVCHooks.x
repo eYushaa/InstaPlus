@@ -571,6 +571,12 @@ static void hookLiveAudioVPIO(void) {
             live_log(@"DefaultToSpeaker seçeneği engellendi.");
         }
     }
+
+    // EKRAN KAYDI FIX: Canlı yayın ve aramalarda karşı tarafın sesinin (remote audio)
+    // iOS yerleşik Ekran Kaydedici (Screen Recording) tarafından kaydedilebilmesi için
+    // MixWithOthers seçeneğini zorla ekliyoruz.
+    options |= AVAudioSessionCategoryOptionMixWithOthers;
+
     BOOL result = %orig(category, mode, options, outError);
     
     BOOL forceMic = [[NSUserDefaults standardUserDefaults] boolForKey:@"C2M_RVC_FORCE_MIC"];
@@ -608,6 +614,7 @@ static void hookLiveAudioVPIO(void) {
 #pragma mark - Başlatıcı Yapıcı (%ctor)
 
 %ctor {
+    %init;
     @autoreleasepool {
         hookLiveAudioVPIO();
         

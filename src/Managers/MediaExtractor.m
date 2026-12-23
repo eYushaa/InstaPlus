@@ -1,6 +1,7 @@
 #import "MediaExtractor.h"
 #import <AVFoundation/AVFoundation.h>
 #import <objc/runtime.h>
+#import <objc/message.h>
 
 @implementation MediaExtractor
 
@@ -26,16 +27,48 @@ static NSString *cleanPathFromURLString(NSString *str) {
     return str.lowercaseString;
 }
 
-static BOOL isStrictVideoURL(NSString *str) __attribute__((unused));
+
 static BOOL isStrictVideoURL(NSString *str) {
     if (!str || str.length == 0) return NO;
     if (![str hasPrefix:@"http"] && ![str hasPrefix:@"file:"]) return NO;
     
     NSString *cleanPath = cleanPathFromURLString(str);
+    if ([@[@"m3u8", @"mpd", @"m4s", @"m4a", @"mp3", @"aac", @"ogg", @"heic", @"gif", @"avif"] containsObject:cleanPath.pathExtension]) return NO;
     if ([cleanPath hasSuffix:@".jpg"] || [cleanPath hasSuffix:@".jpeg"] || [cleanPath hasSuffix:@".png"] || [cleanPath hasSuffix:@".webp"]) {
         return NO;
     }
     return YES;
+}
+
+// KVC failures must not prevent trying the next representation.
+static id mediaValue(id obj, NSString *key) {
+    @try {
+        if ([obj isKindOfClass:NSDictionary.class]) return [obj objectForKey:key];
+        if ([obj isKindOfClass:NSArray.class] || [obj isKindOfClass:NSSet.class] ||
+            [obj isKindOfClass:NSURL.class] || [obj isKindOfClass:NSString.class]) return nil;
+        if (![obj respondsToSelector:NSSelectorFromString(key)] &&
+            !class_getInstanceVariable([obj class], key.UTF8String) &&
+            !class_getInstanceVariable([obj class], [@"_" stringByAppendingString:key].UTF8String)) return nil;
+        return [obj valueForKey:key];
+    } @catch (NSException *exception) { return nil; }
+}
+
++ (NSURL *)progressiveURL:(id)value {
+    if ([value isKindOfClass:NSString.class]) value = [NSURL URLWithString:value];
+    if (![value isKindOfClass:NSURL.class]) return nil;
+    NSURL *url = value;
+    if (!url.isFileURL && !([@[@"https", @"http"] containsObject:url.scheme.lowercaseString] && url.host.length)) return nil;
+    return isStrictVideoURL(url.absoluteString) ? url : nil;
+}
+
++ (NSURL *)videoURLFromPlaybackItem:(id)item {
+    if (!item) return nil;
+    for (NSString *key in @[@"HDPlaybackURL", @"hdProgressiveURL", @"SDPlaybackURL", @"sdProgressiveURL", @"videoURLForCurrentNetworkConditions", @"videoURL"]) {
+        if (![item respondsToSelector:NSSelectorFromString(key)]) continue;
+        NSURL *url = [self progressiveURL:mediaValue(item, key)];
+        if (url) return url;
+    }
+    return nil;
 }
 
 static BOOL isStrictPhotoURL(NSString *str) {
@@ -110,9 +143,7 @@ static void findCellAtCenterRecursive(UIView *view, CGPoint center, UIView * __s
     if (!view || view.isHidden || view.alpha < 0.05) return;
     
     NSString *clsName = NSStringFromClass([view class]);
-    if (isIgnoredCellClass(clsName)) return;
-
-    if ([view isKindOfClass:[UICollectionViewCell class]] || [view isKindOfClass:[UITableViewCell class]] || [clsName containsString:@"Cell"] || [clsName containsString:@"PhotoView"] || [clsName containsString:@"VideoView"]) {
+    if (!isIgnoredCellClass(clsName) && ([view isKindOfClass:[UICollectionViewCell class]] || [view isKindOfClass:[UITableViewCell class]] || [clsName containsString:@"Cell"] || [clsName containsString:@"PhotoView"] || [clsName containsString:@"VideoView"])) {
         CGRect cellFrame = [view convertRect:view.bounds toView:nil];
         if (CGRectContainsPoint(cellFrame, center)) {
             *bestCell = view;
@@ -282,9 +313,9 @@ static NSInteger detectMediaTypeFromCell(UIView *cell) {
         }
         
         NSString *cls = NSStringFromClass([v class]);
-        if ([cls containsString:@"VideoCell"] || [cls containsString:@"VideoPlayer"] || [cls containsString:@"Sundial"] || [cls containsString:@"Reel"] || [cls containsString:@"Clips"]) return 2;
-        if ([cls containsString:@"PhotoCell"]) return 1;
         if ([cls containsString:@"CarouselCell"] || [cls containsString:@"PageCell"]) return 8;
+        if ([cls containsString:@"PhotoCell"]) return 1;
+        if ([cls containsString:@"VideoCell"] || [cls containsString:@"VideoPlayer"] || [cls containsString:@"Sundial"] || [cls containsString:@"Reel"] || [cls containsString:@"Clips"]) return 2;
         
         v = v.superview;
         depth++;
@@ -310,9 +341,9 @@ static NSInteger detectMediaTypeFromCell(UIView *cell) {
     }
     
     NSString *cellCls = NSStringFromClass([cell class]);
-    if ([cellCls containsString:@"Video"] || [cellCls containsString:@"Sundial"] || [cellCls containsString:@"Reel"]) return 2;
     if ([cellCls containsString:@"Photo"] || [cellCls containsString:@"Image"]) return 1;
     if ([cellCls containsString:@"Carousel"]) return 8;
+    if ([cellCls containsString:@"Video"] || [cellCls containsString:@"Sundial"] || [cellCls containsString:@"Reel"]) return 2;
     
     return 0;
 }
@@ -386,7 +417,7 @@ static void traverseHierarchyForActivePlayer(UIView *view, NSURL * __strong *bes
                 AVPlayerItem *item = player.currentItem;
                 if ([item.asset isKindOfClass:[AVURLAsset class]]) {
                     NSURL *url = [(AVURLAsset *)item.asset URL];
-                    if (url && [url.absoluteString hasPrefix:@"http"]) {
+                    if ([MediaExtractor progressiveURL:url]) {
                         CGFloat effectiveDist = isPlaying ? (dist * 0.1) : dist;
                         if (effectiveDist < *minDist) {
                             *minDist = effectiveDist;
@@ -397,7 +428,7 @@ static void traverseHierarchyForActivePlayer(UIView *view, NSURL * __strong *bes
                 }
             } else {
                 NSURL *found = extractURLFromPlayerLayer(layer, log);
-                if (found && dist < *minDist) {
+                if ([MediaExtractor progressiveURL:found] && dist < *minDist) {
                     *minDist = dist;
                     *bestURL = found;
                 }
@@ -411,98 +442,51 @@ static void traverseHierarchyForActivePlayer(UIView *view, NSURL * __strong *bes
 }
 
 static NSURL *extractVideoURLFromObjectInternal(id obj, int depth, NSMutableSet *visitedObjects, NSMutableString *log, NSInteger carouselIndex) {
-    if (!obj || depth > 5) return nil;
+    if (!obj || depth > 5 || visitedObjects.count >= 256) return nil;
+    if ([obj isKindOfClass:UIView.class] && ([(UIView *)obj isHidden] || [(UIView *)obj alpha] < 0.05)) return nil;
     if ([visitedObjects containsObject:obj]) return nil;
     [visitedObjects addObject:obj];
     
     @try {
-        id carouselMedia = [obj valueForKey:@"carouselMedia"] ?: [obj valueForKey:@"carousel_media"];
+        id carouselMedia = mediaValue(obj, @"carouselMedia") ?: mediaValue(obj, @"carousel_media");
         if (carouselMedia && [carouselMedia isKindOfClass:[NSArray class]] && [(NSArray *)carouselMedia count] > 0) {
             NSInteger useIndex = (carouselIndex >= 0 && carouselIndex < [(NSArray *)carouselMedia count]) ? carouselIndex : 0;
             id subItem = [(NSArray *)carouselMedia objectAtIndex:useIndex];
             if (subItem) {
                 // Recursive call for the subItem with -1 so it doesn't loop
-                NSURL *cand = extractVideoURLFromObjectInternal(subItem, depth + 1, visitedObjects, log, -1);
-                if (cand) return cand;
+                return extractVideoURLFromObjectInternal(subItem, depth + 1, visitedObjects, log, -1);
             }
         }
     } @catch(NSException *e) {}
     
-    @try {
-        id urlsObj = [obj valueForKey:@"allVideoURLs"];
-        if ([urlsObj isKindOfClass:[NSSet class]] && [(NSSet *)urlsObj count] > 0) {
-            for (id u in (NSSet *)urlsObj) {
-                if ([u isKindOfClass:[NSURL class]]) {
-                    NSString *str = [(NSURL *)u absoluteString];
-                    if (![str containsString:@".m3u8"]) {
-                        return (NSURL *)u;
-                    }
+    // Prefer the largest complete rendition, never an arbitrary NSSet entry.
+    for (NSString *key in @[@"videoVersions", @"video_versions", @"videoUrls", @"typed_video_urls", @"video_versions_dict", @"videoVersionDictionaries", @"_videoVersions", @"_videoVersionDictionaries", @"sortedVideoURLsBySize", @"allVideoURLs"]) {
+        id versions = mediaValue(obj, key);
+        if ([versions isKindOfClass:NSDictionary.class]) versions = [versions allValues];
+        if (![versions isKindOfClass:NSArray.class] && ![versions isKindOfClass:NSSet.class]) continue;
+        NSURL *best = nil;
+        double largest = -1;
+        for (id v in versions) {
+            NSURL *candidate = [MediaExtractor progressiveURL:v];
+            if (!candidate) {
+                for (NSString *field in @[@"url", @"videoURL", @"URL", @"src"]) {
+                    candidate = [MediaExtractor progressiveURL:mediaValue(v, field)];
+                    if (candidate) break;
                 }
             }
+            if (!candidate) continue;
+            id w = mediaValue(v, @"width"), h = mediaValue(v, @"height");
+            double area = [w respondsToSelector:@selector(doubleValue)] && [h respondsToSelector:@selector(doubleValue)] ? [w doubleValue] * [h doubleValue] : 0;
+            if (!best || area > largest) { best = candidate; largest = area; }
         }
-        id sortedObj = [obj valueForKey:@"sortedVideoURLsBySize"];
-        if ([sortedObj isKindOfClass:[NSArray class]] && [(NSArray *)sortedObj count] > 0) {
-            id first = [(NSArray *)sortedObj firstObject];
-            if ([first isKindOfClass:[NSDictionary class]]) {
-                id u = first[@"url"];
-                if ([u isKindOfClass:[NSString class]] && [(NSString *)u hasPrefix:@"http"]) {
-                    return [NSURL URLWithString:(NSString *)u];
-                }
-            }
-        }
-    } @catch(NSException *e) {}
-
-    NSArray *versionPropNames = @[@"videoVersions", @"video_versions", @"videoUrls", @"typed_video_urls", @"video_versions_dict", @"videoVersionDictionaries", @"_videoVersions", @"_videoVersionDictionaries"];
-    for (NSString *propName in versionPropNames) {
-        @try {
-            id versions = [obj valueForKey:propName];
-            if ([versions isKindOfClass:[NSArray class]] && [(NSArray *)versions count] > 0) {
-                NSURL *bestURL = nil;
-                NSInteger maxArea = -1;
-                
-                for (id ver in (NSArray *)versions) {
-                    NSURL *candURL = nil;
-                    NSInteger w = 0, h = 0;
-                    
-                    if ([ver isKindOfClass:[NSDictionary class]]) {
-                        NSDictionary *dict = (NSDictionary *)ver;
-                        id u = dict[@"url"] ?: dict[@"videoURL"] ?: dict[@"src"];
-                        if ([u isKindOfClass:[NSString class]]) candURL = [NSURL URLWithString:(NSString *)u];
-                        else if ([u isKindOfClass:[NSURL class]]) candURL = (NSURL *)u;
-                        w = [dict[@"width"] integerValue];
-                        h = [dict[@"height"] integerValue];
-                    } else {
-                        @try {
-                            id u = [ver valueForKey:@"url"] ?: [ver valueForKey:@"videoURL"];
-                            if ([u isKindOfClass:[NSString class]]) candURL = [NSURL URLWithString:(NSString *)u];
-                            else if ([u isKindOfClass:[NSURL class]]) candURL = (NSURL *)u;
-                            w = [[ver valueForKey:@"width"] integerValue];
-                            h = [[ver valueForKey:@"height"] integerValue];
-                        } @catch(NSException *e) {}
-                    }
-                    
-                    if (candURL) {
-                        NSString *str = candURL.absoluteString;
-                        BOOL isChunked = [str containsString:@".m3u8"];
-                        if (!isChunked) {
-                            NSInteger area = w * h;
-                            if (area > maxArea) {
-                                maxArea = area;
-                                bestURL = candURL;
-                            } else if (!bestURL) {
-                                bestURL = candURL;
-                            }
-                        }
-                    }
-                }
-                if (bestURL) return bestURL;
-            }
-        } @catch(NSException *e) {}
+        if (best) return best;
     }
-    
+    NSURL *direct = [MediaExtractor videoURLFromPlaybackItem:obj];
+    if (direct) return direct;
+
     NSArray *subObjNames = @[
         @"video", @"media", @"feedItem", @"currentMedia", @"currentClipsItem", 
-        @"currentItem", @"item", @"post", @"videoSpec", @"visualMessage",
+        @"currentItem", @"videoPlayer", @"playbackItem", @"item", @"post", @"videoSpec", @"visualMessage",
         @"directVisualMessage", @"content", @"mediaContent", @"message",
         @"messageItem", @"currentVisualMessage", @"sundialVideo", @"model", @"viewModel",
         @"dataSource", @"currentMessage", @"_currentMessage", @"_dataSource", @"rawVideo", @"rawPhoto",
@@ -510,7 +494,7 @@ static NSURL *extractVideoURLFromObjectInternal(id obj, int depth, NSMutableSet 
     ];
     for (NSString *subName in subObjNames) {
         @try {
-            id subObj = [obj valueForKey:subName];
+            id subObj = mediaValue(obj, subName);
             if (subObj && subObj != obj) {
                 NSURL *found = extractVideoURLFromObjectInternal(subObj, depth + 1, visitedObjects, log, carouselIndex);
                 if (found) return found;
@@ -518,22 +502,9 @@ static NSURL *extractVideoURLFromObjectInternal(id obj, int depth, NSMutableSet 
         } @catch(NSException *e) {}
     }
 
-    NSArray *urlPropNames = @[@"videoURL", @"videoUrl", @"mediaURL", @"playbackURL", @"video_url", @"hdVideoURL"];
-    for (NSString *propName in urlPropNames) {
-        @try {
-            id val = [obj valueForKey:propName];
-            if ([val isKindOfClass:[NSURL class]]) {
-                NSString *str = [(NSURL *)val absoluteString];
-                if ([str hasPrefix:@"http"]) {
-                    return (NSURL *)val;
-                }
-            } else if ([val isKindOfClass:[NSString class]]) {
-                NSString *str = (NSString *)val;
-                if ([str hasPrefix:@"http"] && ([str containsString:@".mp4"] || [str containsString:@"/v/t"] || [str containsString:@"cdninstagram"])) {
-                    return [NSURL URLWithString:str];
-                }
-            }
-        } @catch(NSException *e) {}
+    for (NSString *key in @[@"videoURL", @"videoUrl", @"mediaURL", @"playbackURL", @"video_url", @"hdVideoURL"]) {
+        NSURL *url = [MediaExtractor progressiveURL:mediaValue(obj, key)];
+        if (url) return url;
     }
 
     // 4. Koleksiyonlar (NSArray / NSSet) kontrolü
@@ -619,7 +590,7 @@ static NSURL *extractVideoURLFromObject(id obj, NSMutableString *log) {
 }
 
 static NSURL *extractPhotoURLFromObjectInternal(id obj, int depth, NSMutableSet *visitedObjects, NSInteger carouselIndex) {
-    if (!obj || depth > 4) return nil;
+    if (!obj || depth > 4 || visitedObjects.count >= 256) return nil;
     if ([visitedObjects containsObject:obj]) return nil;
     [visitedObjects addObject:obj];
     
@@ -633,29 +604,24 @@ static NSURL *extractPhotoURLFromObjectInternal(id obj, int depth, NSMutableSet 
     }
     
     @try {
-        id carouselMedia = [obj valueForKey:@"carouselMedia"] ?: [obj valueForKey:@"carousel_media"];
+        id carouselMedia = mediaValue(obj, @"carouselMedia") ?: mediaValue(obj, @"carousel_media");
         if (carouselMedia && [carouselMedia isKindOfClass:[NSArray class]] && [(NSArray *)carouselMedia count] > 0) {
             NSInteger useIndex = (carouselIndex >= 0 && carouselIndex < [(NSArray *)carouselMedia count]) ? carouselIndex : 0;
             id subItem = [(NSArray *)carouselMedia objectAtIndex:useIndex];
             if (subItem) {
-                id imageVersions = [subItem valueForKey:@"imageVersions2"] ?: [subItem valueForKey:@"image_versions2"];
-                if (imageVersions) {
-                    id candidates = [imageVersions valueForKey:@"candidates"];
-                    if ([candidates isKindOfClass:[NSArray class]] && [(NSArray *)candidates count] > 0) {
-                        id bestCand = [(NSArray *)candidates firstObject];
-                        id u = [bestCand valueForKey:@"url"];
-                        NSString *str = nil;
-                        if ([u isKindOfClass:[NSString class]]) str = (NSString *)u;
-                        else if ([u isKindOfClass:[NSURL class]]) str = [(NSURL *)u absoluteString];
-                        if (str && isStrictPhotoURL(str)) return [NSURL URLWithString:str];
-                    }
-                }
+                return extractPhotoURLFromObjectInternal(subItem, depth + 1, visitedObjects, -1);
             }
+        }
+        SEL selector = NSSelectorFromString(@"imageURLForWidth:");
+        if ([obj isKindOfClass:NSClassFromString(@"IGPhoto")] && [obj respondsToSelector:selector]) {
+            id result = ((id (*)(id, SEL, double))objc_msgSend)(obj, selector, 2160.0);
+            NSString *text = [result isKindOfClass:NSURL.class] ? [result absoluteString] : result;
+            if ([text isKindOfClass:NSString.class] && isStrictPhotoURL(text)) return [NSURL URLWithString:text];
         }
     } @catch(NSException *e) {}
     
     @try {
-        id imageVersions = [obj valueForKey:@"imageVersions2"] ?: [obj valueForKey:@"image_versions2"];
+        id imageVersions = mediaValue(obj, @"imageVersions2") ?: mediaValue(obj, @"image_versions2");
         if (imageVersions) {
             id candidates = [imageVersions valueForKey:@"candidates"];
             if ([candidates isKindOfClass:[NSArray class]] && [(NSArray *)candidates count] > 0) {
@@ -683,7 +649,7 @@ static NSURL *extractPhotoURLFromObjectInternal(id obj, int depth, NSMutableSet 
     NSArray *subObjNames = @[@"story", @"currentStoryItem", @"storyItem", @"currentStoryItemViewModel", @"storyViewerViewModel", @"currentItem", @"currentMedia", @"photo", @"rawPhoto", @"imageSpec", @"photoSpec", @"image", @"media", @"feedItem", @"item", @"post", @"visualMessage", @"directVisualMessage", @"content", @"mediaContent", @"message", @"messageItem", @"currentVisualMessage", @"viewModel", @"model", @"carouselItem", @"sundialVideo", @"dataSource", @"currentMessage", @"_currentMessage", @"_dataSource", @"rawVideo"];
     for (NSString *subName in subObjNames) {
         @try {
-            id subObj = [obj valueForKey:subName];
+            id subObj = mediaValue(obj, subName);
             if (subObj && subObj != obj) {
                 NSURL *found = extractPhotoURLFromObjectInternal(subObj, depth + 1, visitedObjects, carouselIndex);
                 if (found) return found;
@@ -793,7 +759,10 @@ static NSInteger calculateCarouselIndex(UIView *cell) {
     }
     
     if (horizontalCV) {
-        CGFloat offsetX = horizontalCV.contentOffset.x;
+        CGPoint center = CGPointMake(CGRectGetMidX(horizontalCV.bounds), CGRectGetMidY(horizontalCV.bounds));
+        NSIndexPath *visible = [horizontalCV indexPathForItemAtPoint:center];
+        if (visible) return visible.item;
+        CGFloat offsetX = horizontalCV.contentOffset.x + horizontalCV.adjustedContentInset.left;
         CGFloat width = horizontalCV.bounds.size.width;
         if (width > 0) {
             return (NSInteger)round(offsetX / width);
@@ -943,13 +912,16 @@ static NSURL *extractPhotoURLFromStoryObject(id obj) {
     UIView *bestCell = nil;
     if (keyWindow) {
         UIViewController *topVC = keyWindow.rootViewController;
-        while (topVC.presentedViewController) {
-            topVC = topVC.presentedViewController;
+        for (NSInteger depth = 0; topVC && depth < 16; depth++) {
+            UIViewController *next = topVC.presentedViewController;
+            if (!next && [topVC isKindOfClass:UINavigationController.class])
+                next = [(UINavigationController *)topVC visibleViewController];
+            if (!next && [topVC isKindOfClass:UITabBarController.class])
+                next = [(UITabBarController *)topVC selectedViewController];
+            if (!next || next == topVC) break;
+            topVC = next;
         }
-        if ([topVC isKindOfClass:[UINavigationController class]]) {
-            topVC = [(UINavigationController *)topVC topViewController];
-        }
-        
+
         NSString *topVCClass = NSStringFromClass([topVC class]);
         [log appendFormat:@"[MediaExtractor] Searching TopVC: %@\n", topVCClass];
         
@@ -1021,14 +993,15 @@ static NSURL *extractPhotoURLFromStoryObject(id obj) {
     BOOL isPhotoCell = NO;
     if (bestCell) {
         NSInteger mediaType = detectMediaTypeFromCell(bestCell);
-        if (mediaType == 1 || mediaType == 8) {
+        if (mediaType == 8) mediaType = extractVideoURLFromObject(bestCell, log) ? 2 : 1;
+        if (mediaType == 1) {
             isPhotoCell = YES;
         } else if (mediaType == 2) {
             isVideoCell = YES;
         } else {
             NSString *cls = NSStringFromClass([bestCell class]);
-            isVideoCell = [cls containsString:@"Video"] || [cls containsString:@"Sundial"] || [cls containsString:@"Reel"] || [cls containsString:@"Clips"];
             isPhotoCell = [cls containsString:@"Photo"] || [cls containsString:@"Image"];
+            isVideoCell = !isPhotoCell && ([cls containsString:@"Video"] || [cls containsString:@"Sundial"] || [cls containsString:@"Reel"] || [cls containsString:@"Clips"]);
         }
         [log appendFormat:@"[MediaExtractor] Best Cell (Max Area) is %@. mediaType=%ld, VideoCell=%d, PhotoCell=%d\n", NSStringFromClass([bestCell class]), (long)mediaType, isVideoCell, isPhotoCell];
     }
@@ -1137,7 +1110,8 @@ static NSURL *extractPhotoURLFromStoryObject(id obj) {
     BOOL isVideoCell = NO;
     BOOL isPhotoCell = NO;
     NSInteger mediaType = detectMediaTypeFromCell(view);
-    if (mediaType == 1 || mediaType == 8) {
+    if (mediaType == 8) mediaType = extractVideoURLFromObject(view, log) ? 2 : 1;
+    if (mediaType == 1) {
         isPhotoCell = YES;
     } else if (mediaType == 2) {
         isVideoCell = YES;

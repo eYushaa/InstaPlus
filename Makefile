@@ -1,6 +1,6 @@
 export THEOS_DEVICE_IP = 127.0.0.1
 ARCHS = arm64
-TARGET = iphone:clang:14.5:13.0
+TARGET = iphone:clang:13.7:13.0
 CODESIGNING_METHOD = adhoc
 
 include $(THEOS)/makefiles/common.mk

@@ -432,46 +432,16 @@ static NSHashTable *trackedCameraSessions = nil;
 // =============================================================================
 // 6. VIDEO & FEED PRELOAD BLOCKER (opt_disable_preload)
 // =============================================================================
-%hook IGVideoPreloadManager
-
-- (void)preloadVideoForPlaybackCoordinator:(id)arg1 {
-    if (isOptEnabled(@"opt_disable_preload", YES)) {
-        return;
-    }
-    %orig;
+%hook IGFeedItemPrefetchManager
+- (void)_prefetchVideos:(id)videos isAppStartCritical:(BOOL)critical module:(id)module context:(id)context trackingWith:(id)tracking {
+    if (!isOptEnabled(@"opt_disable_preload", YES)) %orig;
 }
-
-- (void)preloadVideoWithConfig:(id)arg1 {
-    if (isOptEnabled(@"opt_disable_preload", YES)) {
-        return;
-    }
-    %orig;
-}
-
-%end
-
-%hook IGPrefetchManager
-
-- (void)prefetchFeedMedia:(id)arg1 {
-    if (isOptEnabled(@"opt_disable_preload", YES)) {
-        return;
-    }
-    %orig;
-}
-
-- (void)prefetchMediaForItems:(id)arg1 {
-    if (isOptEnabled(@"opt_disable_preload", YES)) {
-        return;
-    }
-    %orig;
-}
-
 %end
 
 // =============================================================================
 // 7. META TELEMETRY & ANALYTICS BLOCKER (opt_block_telemetry)
 // =============================================================================
-%hook IGAnalyticsLogger
+%hook IGAnalyticsDeferredLogger
 
 - (void)logEvent:(id)event {
     if (isOptEnabled(@"opt_block_telemetry", YES)) {
@@ -480,23 +450,9 @@ static NSHashTable *trackedCameraSessions = nil;
     %orig;
 }
 
-- (void)uploadEvents {
-    if (isOptEnabled(@"opt_block_telemetry", YES)) {
-        return;
-    }
-    %orig;
-}
-
-- (void)processEvents {
-    if (isOptEnabled(@"opt_block_telemetry", YES)) {
-        return;
-    }
-    %orig;
-}
-
 %end
 
-%hook FBAnalytics
+%hook IGPostAnalyticsExtendableLogger
 
 - (void)logEvent:(id)event {
     if (isOptEnabled(@"opt_block_telemetry", YES)) {

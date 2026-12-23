@@ -465,19 +465,7 @@ void ShowFloatingModMenu(void) {
     
     currentY += 50;
     
-    UIButton *logBtn = [UIButton buttonWithType:UIButtonTypeSystem];
-    logBtn.frame = CGRectMake(20, currentY, 280, 40);
-    logBtn.backgroundColor = [UIColor colorWithWhite:1.0 alpha:0.1];
-    logBtn.layer.cornerRadius = 10;
-    logBtn.layer.borderWidth = 1.0;
-    logBtn.layer.borderColor = [UIColor colorWithRed:0.2 green:0.8 blue:0.4 alpha:0.6].CGColor;
-    [logBtn setTitle:@"FastLog" forState:UIControlStateNormal];
-    [logBtn setTitleColor:[UIColor greenColor] forState:UIControlStateNormal];
-    logBtn.titleLabel.font = [UIFont systemFontOfSize:14 weight:UIFontWeightBold];
-    [logBtn addTarget:self action:@selector(showFastLogOverlay) forControlEvents:UIControlEventTouchUpInside];
-    [scrollView addSubview:logBtn];
-    
-    currentY += 50;
+
     
     scrollView.contentSize = CGSizeMake(320, currentY + 10);
     

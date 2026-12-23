@@ -172,43 +172,29 @@
         }
     }
     
-    // 3. PHOTO EXTRACTION
-    UIImage *capturedMedia = nil;
-    if (ctx && [ctx[@"type"] isEqualToString:@"photo"]) {
-        NSLog(@"[InstaPlus] Detected PHOTO extraction");
-        if (ctx[@"url"]) {
-            NSURL *photoURL = ctx[@"url"];
-            NSData *data = [NSData dataWithContentsOfURL:photoURL];
-            if (data && data.length > 5000) {
-                capturedMedia = [UIImage imageWithData:data];
-            }
-        }
-        if (!capturedMedia && ctx[@"image"]) {
-            capturedMedia = ctx[@"image"];
-        }
-    }
-    
-    // Fallback ONLY IF NOT explicit video
-    if (!capturedMedia && (!ctx || ![ctx[@"type"] isEqualToString:@"video"])) {
-        [debugLog appendFormat:@"Falling back to generic screen image extraction...\n"];
-        capturedMedia = [MediaExtractor extractLargestImageFromScreen];
-    }
-
-    if (capturedMedia) {
-        NSError *error = nil;
-        BOOL success = [[LocalPhotoManager sharedManager] saveImage:capturedMedia forUsername:username error:&error];
-        [MediaExtractor clearGlobalVideoCache];
-        if (success) {
-            if (showToast) [self showToast:[NSString stringWithFormat:L(@"photo_saved_format"), username]];
-            return YES;
-        } else {
-            [self showAlertWithTitle:L(@"save_error") message:[NSString stringWithFormat:L(@"photo_save_failed_format"), error.localizedDescription]];
-        }
-    }
-    
+    // Capture the visible fallback before leaving UIKit's main thread.
+    NSURL *photoURL = [ctx[@"url"] isKindOfClass:NSURL.class] ? ctx[@"url"] : nil;
+    UIImage *fallback = ctx[@"image"] ?: [MediaExtractor extractLargestImageFromScreen];
     [MediaExtractor clearGlobalVideoCache];
-    [self showAlertWithTitle:L(@"error_log") message:debugLog];
-    return NO;
+    if (!photoURL && !fallback) {
+        [self showAlertWithTitle:L(@"error_log") message:debugLog];
+        return NO;
+    }
+    dispatch_async(dispatch_get_global_queue(QOS_CLASS_USER_INITIATED, 0), ^{
+        NSError *error = nil;
+        NSData *data = photoURL ? [NSData dataWithContentsOfURL:photoURL options:0 error:&error] : nil;
+        UIImage *photo = data.length ? [UIImage imageWithData:data] : nil;
+        if (fallback && !photo) { photo = fallback; error = nil; }
+        BOOL success = photo && [[LocalPhotoManager sharedManager] saveImage:photo forUsername:username error:&error];
+        dispatch_async(dispatch_get_main_queue(), ^{
+            if (success) {
+                if (showToast) [self showToast:[NSString stringWithFormat:L(@"photo_saved_format"), username]];
+            } else {
+                [self showAlertWithTitle:L(@"save_error") message:[NSString stringWithFormat:L(@"photo_save_failed_format"), error.localizedDescription ?: L(@"unknown")]];
+            }
+        });
+    });
+    return YES;
 }
 
 - (void)showSuccessAlert:(NSString *)title {
@@ -380,7 +366,7 @@
         @"remix", @"music", @"use", @"template", @"like", @"comment", @"views", @"play", 
         @"pause", @"save", @"download", @"add", @"new", @"shop", @"menu", @"see", 
         @"translate", @"translation", @"sponsored", @"ad", @"ads", @"promoted", @"suggested",
-        @"direct", @"inbox", @"notifications", @"activity", @"details", @"interested", @"kaydet"
+        @"direct", @"inbox", @"notifications", @"activity", @"details", @"interested", @"kaydet", @"fastlog"
     ];
     
     for (NSString *bad in blacklist) {

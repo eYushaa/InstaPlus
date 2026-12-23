@@ -21,6 +21,7 @@
 
 // Kullanıcı klasörünü ve tüm içeriğini siler
 - (BOOL)deleteGalleryForUsername:(NSString *)username error:(NSError **)error;
+- (BOOL)deleteAllGalleries:(NSError **)error;
 - (BOOL)deleteMediaAtPath:(NSString *)path error:(NSError **)error;
 
 @end

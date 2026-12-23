@@ -4,3 +4,8 @@ packages/
 .DS_Store
 *.swp
 push.bat
+/output/
+/*.ipa
+/Instagram
+/*.dylib
+__pycache__/

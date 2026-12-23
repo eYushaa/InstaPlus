@@ -7,7 +7,8 @@
 **The Ultimate Instagram Power-Up Tweak for iOS**
 
 ![iOS](https://img.shields.io/badge/iOS-15.0%2B-blue?style=for-the-badge&logo=apple)
-![Instagram](https://img.shields.io/badge/Instagram-v441.0.0-E4405F?style=for-the-badge&logo=instagram)
+![InstaPlus](https://img.shields.io/badge/InstaPlus-1.0.2--2-blue?style=for-the-badge)
+![Instagram](https://img.shields.io/badge/Instagram-v458.0.0-E4405F?style=for-the-badge&logo=instagram)
 ![License](https://img.shields.io/badge/License-Custom_BY--NC-orange?style=for-the-badge)
 
 *Transform your Instagram experience with real-time AI voice conversion, ultimate privacy controls, and power-user features.*
@@ -71,6 +72,13 @@
 ---
 
 ## 📝 Changelog
+
+### [v1.0.2-2](https://github.com/eYushaa/InstaPlus/releases/tag/1.0.2-2)
+* Updated playback, voice messages, call confirmations and privacy controls for Instagram 458.0.0.
+* Improved video quality selection for Reels, Stories and DMs, along with media selection in mixed carousels.
+* Moved photo downloads off the main thread and added video validation before saving.
+
+The ARM64 build passed static checks. On-device testing is still pending, including deleted-message retention and Story ad filtering.
 
 ### v1.0.2-1
 * **Live RVC & Fake Camera:** Added real-time voice conversion for calls and live camera spoofing with gallery videos.
@@ -183,6 +191,13 @@
 ---
 
 ## 📝 Güncelleme Geçmişi (Changelog)
+
+### [v1.0.2-2](https://github.com/eYushaa/InstaPlus/releases/tag/1.0.2-2)
+* Instagram 458.0.0 için oynatıcı, sesli mesaj, arama onayı ve gizlilik kontrolleri güncellendi.
+* Reels, hikâye ve DM videolarında kalite seçimi iyileştirildi. Karma gönderilerde seçili medya daha doğru algılanıyor.
+* Fotoğraf indirme arka plana taşındı. Videolar kaydedilmeden önce dosyada video kanalı olup olmadığı kontrol ediliyor.
+
+ARM64 derlemesi statik kontrollerden geçti. Silinen mesajları saklama ve hikâye reklamlarını filtreleme dahil, özellikler henüz cihazda test edilmedi.
 
 ### v1.0.2-1
 * **Canlı RVC & Sahte Kamera:** Sesli/görüntülü aramalar için gerçek zamanlı ses dönüştürme ve kamerada galeri videolarını oynatabilen Sahte Kamera (Fake Camera) özellikleri eklendi.
